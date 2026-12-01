@@ -51,7 +51,7 @@ commits on top of an unmodified import of the NVIDIA sources.
 | ---- | ------- | ------ |
 | 1 | Import the NVIDIA driver unmodified (`drivers/net/can/mttcan/`) | done |
 | 2 | Kconfig/Kbuild integration (`CONFIG_CAN_MTTCAN`) | done |
-| 3 | Port to mainline 7.4 and ARM32: remove the NVIDIA/Tegra dependencies (conftest, `nvpps`, Tegra headers), resolve the `NV_*` conftest switches to the current kernel API, ARM32 fixes (`spec_bar()`, 64 bit divisions, format strings) | open |
+| 3 | Port to mainline 7.4 and ARM32: remove the NVIDIA/Tegra dependencies (conftest, `nvpps`, Tegra headers), resolve the `NV_*` conftest switches to the current kernel API, ARM32 fixes (`spec_bar()`, arm64 counter access, 64 bit divisions, format strings) | done |
 | 4 | STM32MP15 integration: compatible `st,stm32mp15-mttcan`, resources by name, clocks `hclk`/`cclk`, shared `FDCAN_R` reset, optional Tegra glue registers, shared message RAM, DT for FDCAN1 on the DK1 | open |
 | 5 | Event-driven (non-TT) test: `mttcan` on FDCAN1 against mainline `m_can` on FDCAN2 | open |
 | 6 | Fix the NVIDIA sysfs interface (see [API_NV.md](API_NV.md)) | open |
@@ -130,8 +130,9 @@ git am ../mttcan/*.patch
 Then enable the driver, e.g. with `CONFIG_CAN_MTTCAN=m` in
 `stm-local.config`.
 
-**Note:** in the current state (steps 1 and 2) the driver does not build
-yet. Do not enable `CONFIG_CAN_MTTCAN` before the port (step 3) is done.
+**Note:** in the current state (steps 1 to 3) the driver builds for ARM32
+without warnings, but it has no STM32MP15 support yet (step 4). Enabling
+`CONFIG_CAN_MTTCAN` is possible, but the driver does not probe on the DK1.
 
 ## License
 

@@ -141,8 +141,8 @@ Status: **open** = identified, fix not implemented yet.
 | 4 | `ttmlm` | the return value of `ttcan_set_matrix_limits()` is ignored: invalid values are reported as success | check the return value, return `-EINVAL` | open |
 | 5 | `ttocf` | the usage text says `om=0..4`, but OM is a 2 bit field (0..3). There are no range checks: out of range values are silently masked into the register fields | range checks for all fields, correct usage text | open |
 | 6 | `tttmc` | `tme` is only limited to 64, not to the number of trigger memory elements allocated in the message RAM (`mram-params[8]`): the trigger memory can overlap other message RAM sections | limit to the allocated number of elements | open |
-| 7 | `std_filter`, `xtd_filter`, `trigger_mem` | `idx` is an `int` parsed with `%u`: large values become negative and are treated like "append" | use `unsigned int` and an explicit "not given" flag | open |
-| 8 | `std_filter`, `xtd_filter`, `trigger_mem` | `spec_bar()` is arm64 inline assembly (`ALTERNATIVE`, `SB_BARRIER_INSN`) and does not build on ARM32 | `array_index_nospec()` | open |
+| 7 | `std_filter`, `xtd_filter`, `trigger_mem` | `idx` is an `int` parsed with `%u`: `idx=4294967295` becomes -1, passes the range checks and leads to an **out-of-bounds write** in front of the element array (message RAM and shadow buffer). Since the ARM32 build fix, `array_index_nospec()` limits the index to 0, so element 0 is overwritten instead | use `unsigned int` and an explicit "not given" flag, reject invalid indices | open |
+| 8 | `std_filter`, `xtd_filter`, `trigger_mem` | `spec_bar()` is arm64 inline assembly (`ALTERNATIVE`, `SB_BARRIER_INSN`) and does not build on ARM32 | `array_index_nospec()` | done |
 | 9 | `tdc_offset` | no range check (TDCO is 7 bit), no check of the interface state | range check; take effect at the next bittiming configuration | open |
 | 10 | `txbar` | read returns "Not implemented" | return TXBRP | open |
 | 11 | `xidam` | written as decimal (`%u`), shown as hex | accept hex input | open |
@@ -171,12 +171,16 @@ GCC 13.3):
 
 | Problem | Fix | Status |
 | ------- | --- | ------ |
-| `nvidia/conftest.h`, `linux/nvpps.h`, `linux/platform/tegra/ptp-notifier.h`, `tegra-us-timer.h`, `tegra_prod.h` do not exist in mainline | remove; replace `nvpps_get_ptp_ts()` with a kernel clock | open |
-| `struct cyclecounter`/`timecounter` incomplete | include `<linux/timecounter.h>` | open |
-| `NV_*` conftest switches unset: old API paths for `can_priv.data_bittiming(_const)`, `netif_napi_add()`, `del_timer_sync()`, `platform_driver.remove` | resolve to the current kernel API (`can.fd.*`, `netif_napi_add()` without weight, `timer_delete_sync()`, `void` remove) | open |
-| `spec_bar()` (arm64 only) | `array_index_nospec()` | open |
-| `%lx` with `size_t` | `%zx` | open |
-| 64 bit division in `mttcan_init_cyclecounter()` (link error `__aeabi_uldivmod` on ARM32) | `div_u64()` | open |
+| `nvidia/conftest.h`, `linux/nvpps.h`, `linux/platform/tegra/ptp-notifier.h`, `tegra-us-timer.h`, `tegra_prod.h` do not exist in mainline | removed; `nvpps_get_ptp_ts()` replaced by the kernel monotonic clock (the existing fallback of the driver); Tegra prod settings removed | done |
+| `struct cyclecounter`/`timecounter` incomplete | include `<linux/timecounter.h>` | done |
+| `NV_*` conftest switches unset: old API paths for `can_priv.data_bittiming(_const)`, `netif_napi_add()`, `del_timer_sync()`, `platform_driver.remove` | resolved to the current kernel API (`can.fd.*`, `netif_napi_add_weight()`, `timer_delete_sync()`, `void` remove) | done |
+| `spec_bar()` (arm64 only) | `array_index_nospec()` | done |
+| TSC timestamps read the arm64 counter with `mrs cntvct_el0` | `arch_timer_read_counter()` | done |
+| `%lx` with `size_t` | `%zx` | done |
+| 64 bit division in `mttcan_init_cyclecounter()` (link error `__aeabi_uldivmod` on ARM32) | `div_u64()` | done |
+
+Result: the driver builds without warnings (`W=1`) for ARM32 and links
+to `mttcan.ko`.
 
 ---
 
