@@ -61,20 +61,48 @@ commits on top of an unmodified import of the NVIDIA sources.
 
 ### Test setup
 
-* 2x STM32MP157A-DK1, each with two CAN FD transceivers on the CN2
+Only the FDCAN1 of the STM32MP15 is time-triggered capable. Tests with
+two real TTCAN nodes therefore need two DK1 boards. The setup is built
+up in phases:
+
+| Phase | Setup | Covered |
+| ----- | ----- | ------- |
+| 1 | DK1: FDCAN1 (`mttcan`) + FDCAN2 (mainline `m_can`); host with PCAN-USB Pro FD (2 channels) | event-driven mode, Level 1 time master, exclusive and arbitrating windows, `Rx_Trigger`/MSC, error cases, FDCAN1 as time slave of a time master emulated in software |
+| 2 | additionally a second DK1 | time master / time slave between two real TTCAN nodes, master failover to potential time masters, Level 2 clock calibration between two independent oscillators |
+| 3 | optional further nodes (see below) | e.g. `CAN_BCM` soft-TT nodes in comparison with hardware TT |
+
+Phase 1 covers most scenarios. Missing are only the tests which need two
+TT controllers working together. A Level 2 clock calibration against a
+software master with jitter is of limited value.
+
+Nodes:
+
+* **STM32MP157A-DK1** with two CAN FD transceivers (MCP2562FD) on the CN2
   connector (see
-  [M_CAN-on-STM32MP157A-DK1](https://github.com/hartkopp/M_CAN-on-STM32MP157A-DK1)).
-* All four controllers on one CAN bus:
-  * FDCAN1 of both boards with `mttcan`: two real TTCAN nodes (time master,
-    time slave, potential masters, Level 2 clock synchronisation between
-    two independent oscillators).
-  * FDCAN2 of both boards with mainline `m_can`: observers or
-    event-driven traffic generators/disturbers.
-* Optional: a USB CAN adapter with hardware timestamps (e.g. PEAK or
-  gs_usb/candleLight) as neutral observer. Mainline `m_can` provides no
-  hardware timestamps.
-* Debian trixie with a mainline kernel as described in
-  [DebianTrixie2026.md](https://github.com/hartkopp/M_CAN-on-STM32MP157A-DK1/blob/master/DebianTrixie2026.md).
+  [M_CAN-on-STM32MP157A-DK1](https://github.com/hartkopp/M_CAN-on-STM32MP157A-DK1)):
+  * FDCAN1 with `mttcan`: TTCAN node
+  * FDCAN2 with mainline `m_can`: observer or event-driven traffic
+    generator on the same bus. Mainline `m_can` provides no hardware
+    timestamps.
+* **PCAN-USB Pro FD** (2 channels) on a host:
+  * neutral observer with hardware timestamps (check with
+    `ethtool -T canX`), so the USB latency does not matter
+  * traffic generator / disturber for arbitrating windows (`cangen`)
+  * time master emulated in software (e.g. `CAN_BCM`)
+* **BeagleBone Black** (AM335x, D_CAN): classic CAN only, no hardware
+  timestamps. Interesting for the `CAN_BCM` experiments (fixed-rate timer,
+  `TX_SYNC`) as native ARM32 Linux node without USB. Requires a bus
+  without CAN FD frames and own transceivers.
+* **DE1-SoC with CAN XL controllers**: the controllers can also be
+  operated in CAN CC/FD mode. CAN XL is not required for TTCAN.
+
+Bus: exactly two 120 Ohm terminations, the same bitrates and a suitable
+sample point on all nodes. The MCP2562FD transceivers are specified for
+up to 8 Mbit/s. For the start 500 kbit/s nominal / 2 Mbit/s data bitrate
+is recommended.
+
+Software: Debian trixie with a mainline kernel as described in
+[DebianTrixie2026.md](https://github.com/hartkopp/M_CAN-on-STM32MP157A-DK1/blob/master/DebianTrixie2026.md).
 
 ### Planned test scenarios
 

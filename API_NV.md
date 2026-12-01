@@ -163,6 +163,9 @@ This is not an error.
 | E | start of TT operation | must be done manually with `cccr_init_txbar` after `ip link set up` | explicit control command |
 | F | suspend/resume | `mttcan_hw_reinit()` restores filters and trigger memory, but not TTRMC, TTOCF and TTMLM (TTTMC is reset to its default) | shadow the TT configuration registers |
 | G | `tt_stop` | debug feature in the ISR that stops the controller after n TT interrupts | keep for debugging, document |
+| H | TT interrupt handling | the ISR stores a snapshot of TTIR, disables all interrupts and schedules NAPI. The poll function acknowledges with `TTIR = 0xFFFFFFFF`, which also clears TT interrupts that occurred **after** the snapshot: TT events get lost. TT events are delayed by the softirq and up to 64 RX frames | acknowledge only the handled bits; route the TT interrupts to the second interrupt line (`TTILS`, `ILE.EINT1`, int1 on the STM32MP15) with an own handler outside of NAPI |
+| I | RX path (NVIDIA HAL lists) | the HAL copies every received frame into a list element (`kzalloc(GFP_ATOMIC)`), the Linux part copies it again into an skb. In `mttcan_read_rcv_list()` the remaining list elements are leaked (and the frames lost) when the NAPI quota is reached (`if (!quota--) break;`) or an skb allocation fails (`return 0`): they stay in a local list on the stack | fix the error paths; later replace the lists with `can_rx_offload` (read in the IRQ handler, delivery via NAPI, sorted by timestamp) |
+| J | RX order | the poll function handles high priority message, Rx buffer, Rx FIFO 1 and Rx FIFO 0 one after the other: frames distributed to several FIFOs by filters are not delivered in chronological order | `can_rx_offload` with timestamp sorting |
 
 ### Port to mainline 7.4 and ARM32 (build fixes)
 
