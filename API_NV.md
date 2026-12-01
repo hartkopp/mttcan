@@ -30,6 +30,16 @@ revision 3.3.0 (`doc/mttcan_users_manual_v330-2.pdf`).
 | `gpio_can_en`, `gpio_can_stb` | GPIOs | optional transceiver enable/standby |
 | `pll_source` | string | Tegra: parent clock of the CAN clock |
 
+Supported compatibles: `nvidia,tegra186-mttcan`, `nvidia,tegra194-mttcan`,
+`nvidia,tegra264-mttcan` and (added in this project)
+`st,stm32mp15-mttcan`. For the STM32MP15 the driver uses the resources of
+the M_CAN binding: `reg-names = "m_can", "message_ram"`, `clock-names =
+"hclk", "cclk"` (clock rates as set up in the device tree), the first
+interrupt (`int0`) and the shared reset `resets` (kept deasserted). The
+M_CAN property `bosch,mram-cfg` is ignored, the message RAM layout is
+defined by `mram-params` (offsets relative to the start of the shared
+message RAM).
+
 **Note:** in time-triggered operation (TTOCF.OM = 1 or 2) the M_TTCAN has
 no Tx FIFO/queue, only dedicated Tx buffers (manual 4.7.3). The NVIDIA
 reference configuration `tx-config = <0 16 0 64>` therefore allows no TT
@@ -181,6 +191,7 @@ GCC 13.3):
 | TSC timestamps read the arm64 counter with `mrs cntvct_el0` | `arch_timer_read_counter()` | done |
 | `%lx` with `size_t` | `%zx` | done |
 | 64 bit division in `mttcan_init_cyclecounter()` (link error `__aeabi_uldivmod` on ARM32) | `div_u64()` | done |
+| probe error handling: most error paths return 0 after freeing the CAN device, `devm_ioremap_resource()` checked for NULL instead of `IS_ERR()`, clocks not disabled when `mttcan_hw_init()` fails, IRQ error code (e.g. `-EPROBE_DEFER`) replaced | error codes set, `IS_ERR()`, missing exit label, IRQ error code returned | done |
 
 Result: the driver builds without warnings (`W=1`) for ARM32 and links
 to `mttcan.ko`.

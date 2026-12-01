@@ -52,12 +52,16 @@ commits on top of an unmodified import of the NVIDIA sources.
 | 1 | Import the NVIDIA driver unmodified (`drivers/net/can/mttcan/`) | done |
 | 2 | Kconfig/Kbuild integration (`CONFIG_CAN_MTTCAN`) | done |
 | 3 | Port to mainline 7.4 and ARM32: remove the NVIDIA/Tegra dependencies (conftest, `nvpps`, Tegra headers), resolve the `NV_*` conftest switches to the current kernel API, ARM32 fixes (`spec_bar()`, arm64 counter access, 64 bit divisions, format strings) | done |
-| 4 | STM32MP15 integration: compatible `st,stm32mp15-mttcan`, resources by name, clocks `hclk`/`cclk`, shared `FDCAN_R` reset, optional Tegra glue registers, shared message RAM, DT for FDCAN1 on the DK1 | open |
+| 4 | STM32MP15 integration: compatible `st,stm32mp15-mttcan`, resources by name, clocks `hclk`/`cclk`, shared `FDCAN_R` reset, optional Tegra glue registers, shared message RAM, DT for FDCAN1 on the DK1; fix of the probe error handling | done (not tested on hardware yet) |
 | 5 | Event-driven (non-TT) test: `mttcan` on FDCAN1 against mainline `m_can` on FDCAN2 | open |
-| 6 | Fix the NVIDIA sysfs interface (see [API_NV.md](API_NV.md)) | open |
-| 7 | New debugfs interface for diagnosis and full TT control (see [API.md](API.md)) | open |
-| 8 | Test scripts/programs for the TT features | open |
-| 9 | Try out the TTCAN features: Level 1, Level 0/2 (global time), gaps, clock synchronisation | open |
+| 6 | Remove the NVIDIA HAL: direct register and message RAM access without the OS independent HAL layer and its RX/Tx event lists, `can_rx_offload` for the RX path, TT interrupts on the second interrupt line outside of NAPI (see [API_NV.md](API_NV.md), H - J) | open |
+| 7 | Fix the NVIDIA sysfs interface (see [API_NV.md](API_NV.md)) | open |
+| 8 | New debugfs interface for diagnosis and full TT control (see [API.md](API.md)) | open |
+| 9 | Test scripts/programs for the TT features | open |
+| 10 | Try out the TTCAN features: Level 1, Level 0/2 (global time), gaps, clock synchronisation | open |
+
+The working driver from step 5 is the reference for the larger rework in
+step 6.
 
 ### Test setup
 
@@ -140,9 +144,10 @@ Software: Debian trixie with a mainline kernel as described in
   It sits on top of `dk1-can`, which holds the two STM32MP157A-DK1 device
   tree patches.
 * `patches/` contains the mttcan series only. The driver patches can be
-  applied with `git am` to a plain 7.4-rc5 tree. Device tree patches for
-  the DK1 (planned in step 4) will need the DK1 device tree patches from
-  the M_CAN-on-STM32MP157A-DK1 repository first.
+  applied with `git am` to a plain 7.4-rc5 tree. The device tree patch for
+  the DK1 (`ARM: dts: stm32: stm32mp157a-dk1: use mttcan driver for
+  FDCAN1`) needs the DK1 device tree patches from the
+  M_CAN-on-STM32MP157A-DK1 repository first.
 * In the
   [M_CAN-on-STM32MP157A-DK1](https://github.com/hartkopp/M_CAN-on-STM32MP157A-DK1)
   repository the same series is located in `debian-trixie-2026/mttcan/`.
@@ -158,9 +163,18 @@ git am ../mttcan/*.patch
 Then enable the driver, e.g. with `CONFIG_CAN_MTTCAN=m` in
 `stm-local.config`.
 
-**Note:** in the current state (steps 1 to 3) the driver builds for ARM32
-without warnings, but it has no STM32MP15 support yet (step 4). Enabling
-`CONFIG_CAN_MTTCAN` is possible, but the driver does not probe on the DK1.
+With the device tree patch FDCAN1 is bound to `mttcan` and FDCAN2 to
+`m_can`. The names of the network interfaces (`can0`/`can1`) depend on
+the probe order of the two modules. Use e.g. `ip -d link show` or
+`/sys/class/net/canX/device` (`4400e000.can` = FDCAN1, `4400f000.can` =
+FDCAN2) to identify them.
+
+FDCAN1 is configured for event-driven operation (Tx FIFO). For
+time-triggered operation add `tt-param = <1 0>;` and change `tx-config`
+to dedicated Tx buffers (`<16 0 0 64>`) in the device tree.
+
+**Note:** the driver builds for ARM32 without warnings (`W=1`), but it has
+not been tested on the hardware yet (step 5).
 
 ## License
 
