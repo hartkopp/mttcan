@@ -53,7 +53,7 @@ commits on top of an unmodified import of the NVIDIA sources.
 | 2 | Kconfig/Kbuild integration (`CONFIG_CAN_MTTCAN`) | done |
 | 3 | Port to mainline 7.4 and ARM32: remove the NVIDIA/Tegra dependencies (conftest, `nvpps`, Tegra headers), resolve the `NV_*` conftest switches to the current kernel API, ARM32 fixes (`spec_bar()`, arm64 counter access, 64 bit divisions, format strings) | done |
 | 4 | STM32MP15 integration: compatible `st,stm32mp15-mttcan`, resources by name, clocks `hclk`/`cclk`, shared `FDCAN_R` reset, optional Tegra glue registers, shared message RAM, DT for FDCAN1 on the DK1; fix of the probe error handling | done (not tested on hardware yet) |
-| 5 | Event-driven (non-TT) test: `mttcan` on FDCAN1 against mainline `m_can` on FDCAN2 | open |
+| 5 | Event-driven (non-TT) test: `mttcan` on FDCAN1 against mainline `m_can` on FDCAN2 (see [Test results](#test-results-step-5)) | done (bus-off restart fix to be re-tested) |
 | 6 | Remove the NVIDIA HAL: direct register and message RAM access without the OS independent HAL layer and its RX/Tx event lists, `can_rx_offload` for the RX path, TT interrupts on the second interrupt line outside of NAPI (see [API_NV.md](API_NV.md), H - J) | open |
 | 7 | Fix the NVIDIA sysfs interface (see [API_NV.md](API_NV.md)) | open |
 | 8 | New debugfs interface for diagnosis and full TT control (see [API.md](API.md)) | open |
@@ -135,6 +135,35 @@ Software: Debian trixie with a mainline kernel as described in
 | `patches/` | The patch series for the Linux kernel (driver patches only) |
 | [API.md](API.md) | The new debugfs/sysfs interface of this project |
 | [API_NV.md](API_NV.md) | The NVIDIA sysfs interface and the fixes |
+
+## Test results (step 5)
+
+STM32MP157A-DK1, Linux 7.4-rc5, FDCAN1 with `mttcan` (`can1`), FDCAN2 with
+mainline `m_can` (`can0`), PCAN-USB Pro FD on a host as observer. CAN
+clock 24 MHz (HSE), 500 kbit/s / 2 Mbit/s, sample point 87.5 % / 75 %.
+
+| Test | Result |
+| ---- | ------ |
+| probe, message RAM layout, core release | ok (M_TTCAN core release 3.2.1, 18.12.2014) |
+| bit timing calculation | identical to `m_can` (prop-seg 20, phase-seg1 21, phase-seg2 6 / 4, 4, 3) |
+| `cansend`/`candump` in all directions (both controllers, PEAK) | ok |
+| `canfdtest` classic CAN, 10000 frames, both directions | ok |
+| `canfdtest -d -b` CAN FD with bitrate switch, both directions | ok |
+| full bus load `cangen -g 0`, 100000 frames, `mttcan` receiving | ok, no frame lost (RX packets/bytes identical to TX of `can0`) |
+| full bus load `cangen -g 0`, 100000 frames, `mttcan` sending | ok, no frame lost, Tx FIFO flow control works |
+| no ACK (only `can1` on the bus) | ok: error warning (TEC 96), error passive (TEC 128), stays error passive |
+| recovery from error passive | ok (TEC decreasing, state back to error active), but no error frames for the way back (API_NV.md, K) |
+| bus-off (other nodes with wrong bitrate) | bus-off and automatic restart ok, but `can_put_echo_skb: BUG! echo_skb 1 is occupied!` after the restart: fixed in `can: mttcan: free echo skbs on bus-off restart`, to be re-tested |
+| module unload/reload | ok |
+
+Notes:
+
+* `canfdtest`: start the DUT side (`canfdtest canX`) first. The generator
+  sends 50 frames and then waits for the answers to exactly these
+  frames.
+* Full bus load: increase `txqueuelen` of the sending interface (e.g.
+  1000) and use `cangen -i` to ignore `ENOBUFS`, then compare the TX and
+  RX counters.
 
 ## Kernel base and patches
 

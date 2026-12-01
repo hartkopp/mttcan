@@ -176,6 +176,10 @@ This is not an error.
 | H | TT interrupt handling | the ISR stores a snapshot of TTIR, disables all interrupts and schedules NAPI. The poll function acknowledges with `TTIR = 0xFFFFFFFF`, which also clears TT interrupts that occurred **after** the snapshot: TT events get lost. TT events are delayed by the softirq and up to 64 RX frames | acknowledge only the handled bits; route the TT interrupts to the second interrupt line (`TTILS`, `ILE.EINT1`, int1 on the STM32MP15) with an own handler outside of NAPI |
 | I | RX path (NVIDIA HAL lists) | the HAL copies every received frame into a list element (`kzalloc(GFP_ATOMIC)`), the Linux part copies it again into an skb. In `mttcan_read_rcv_list()` the remaining list elements are leaked (and the frames lost) when the NAPI quota is reached (`if (!quota--) break;`) or an skb allocation fails (`return 0`): they stay in a local list on the stack | fix the error paths; later replace the lists with `can_rx_offload` (read in the IRQ handler, delivery via NAPI, sorted by timestamp) |
 | J | RX order | the poll function handles high priority message, Rx buffer, Rx FIFO 1 and Rx FIFO 0 one after the other: frames distributed to several FIFOs by filters are not delivered in chronological order | `can_rx_offload` with timestamp sorting |
+| K | CAN state handling | leaving error warning/passive only updates `can.state`, no error frame is sent (applications do not see the way back to error active). If EP and EW are reset in the same interrupt, the state is set to error warning although the controller is error active. Bus-off and restart are implemented in the driver (`drv_restart_work`) instead of using the CAN core | use `can_change_state()`, `can_bus_off()` and the restart of the CAN core (`do_set_mode`) |
+| L | bit timing constants | `tseg2_min = 0` (nominal and data) cannot be represented by the hardware, the maximum values are one too small (`tseg1_max 255`, `tseg2_max 127`, `sjw_max 127`, `brp_max 511`, data `tseg1_max 31`, `tseg2_max 15`, `sjw_max 15`) and data `brp_max = 15` instead of 32 | use the constants of the mainline `m_can` driver |
+| M | TT interrupts in event-driven mode | `mttcan_hw_init()` enables the TT interrupts (TTIE = 0x50C03) also without `tt-param` | enable TT interrupts only in TT mode |
+| N | log messages | "TT CAN feature is not supported" (only means: no `tt-param`), "ctrlmode %x" and "Bitrate set" on every configuration | adjust or use debug level |
 
 ### Port to mainline 7.4 and ARM32 (build fixes)
 
@@ -192,6 +196,7 @@ GCC 13.3):
 | `%lx` with `size_t` | `%zx` | done |
 | 64 bit division in `mttcan_init_cyclecounter()` (link error `__aeabi_uldivmod` on ARM32) | `div_u64()` | done |
 | probe error handling: most error paths return 0 after freeing the CAN device, `devm_ioremap_resource()` checked for NULL instead of `IS_ERR()`, clocks not disabled when `mttcan_hw_init()` fails, IRQ error code (e.g. `-EPROBE_DEFER`) replaced | error codes set, `IS_ERR()`, missing exit label, IRQ error code returned | done |
+| bus-off restart: the echo skbs of the frames discarded by the restart (CCCR.CCE resets TXBRP/TXFQS) are not freed: `can_put_echo_skb: BUG! echo_skb 1 is occupied!` (found in the bus-off test) | free the echo skbs before the restart | done, to be re-tested |
 
 Result: the driver builds without warnings (`W=1`) for ARM32 and links
 to `mttcan.ko`.
