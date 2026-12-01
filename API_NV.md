@@ -26,19 +26,20 @@ revision 3.3.0 (`doc/mttcan_users_manual_v330-2.pdf`).
 | `tx-config` | `<txb txq txq_mode txb_dsize>` | number of dedicated Tx buffers, number of Tx FIFO/queue elements, 1 = queue mode / 0 = FIFO mode, data size of Tx elements (8..64). Dedicated buffers and FIFO/queue must not be used together (errata 21 check in the driver). |
 | `rx-config` | `<rxb_dsize rxq0_dsize rxq1_dsize>` | data size of Rx buffer / Rx FIFO 0 / Rx FIFO 1 elements |
 | `mram-params` | `<sidf_off sidf_num xidf_num rxf0_num rxf1_num rxb_num txe_num txb_num tmc_num>` | message RAM layout: start offset and number of elements (standard/extended ID filters, Rx FIFO 0/1, Rx buffers, Tx event FIFO, Tx buffers, trigger memory elements) |
-| `use-polling` | boolean | poll the interrupt registers every 50 ms instead of using the IRQ |
-| `gpio_can_en`, `gpio_can_stb` | GPIOs | optional transceiver enable/standby |
-| `pll_source` | string | Tegra: parent clock of the CAN clock |
+| `use-polling` | boolean | poll the interrupt registers every 50 ms instead of using the IRQ (removed in this project) |
+| `gpio_can_en`, `gpio_can_stb` | GPIOs | optional transceiver enable/standby (removed in this project) |
+| `pll_source` | string | Tegra: parent clock of the CAN clock (removed in this project) |
 
-Supported compatibles: `nvidia,tegra186-mttcan`, `nvidia,tegra194-mttcan`,
-`nvidia,tegra264-mttcan` and (added in this project)
-`st,stm32mp15-mttcan`. For the STM32MP15 the driver uses the resources of
-the M_CAN binding: `reg-names = "m_can", "message_ram"`, `clock-names =
-"hclk", "cclk"` (clock rates as set up in the device tree), the first
-interrupt (`int0`) and the shared reset `resets` (kept deasserted). The
-M_CAN property `bosch,mram-cfg` is ignored, the message RAM layout is
-defined by `mram-params` (offsets relative to the start of the shared
-message RAM).
+Compatibles of the NVIDIA driver: `nvidia,tegra186-mttcan`,
+`nvidia,tegra194-mttcan`, `nvidia,tegra264-mttcan`. In this project the
+Tegra support has been removed, the only compatible is
+`st,stm32mp15-mttcan`. The driver uses the resources of the M_CAN binding:
+`reg-names = "m_can", "message_ram"`, `clock-names = "hclk", "cclk"`
+(clock rates as set up in the device tree), the interrupts `int0` (all
+interrupts) and `int1` (TT interrupts in time-triggered mode) and the
+shared reset `resets` (kept deasserted). The M_CAN property
+`bosch,mram-cfg` is ignored, the message RAM layout is defined by
+`mram-params` (offsets relative to the start of the shared message RAM).
 
 **Note:** in time-triggered operation (TTOCF.OM = 1 or 2) the M_TTCAN has
 no Tx FIFO/queue, only dedicated Tx buffers (manual 4.7.3). The NVIDIA
@@ -164,22 +165,22 @@ This is not an error.
 
 ### Functional limitations of the NVIDIA TT support
 
-| # | Area | Limitation | Planned solution |
-| - | ---- | ---------- | ---------------- |
-| A | Tx path in TT mode | frames are written to the first free Tx buffer (`ffs()`), so the mapping frame → Tx buffer → trigger element (`mnr`) depends on the write order only. Payload updates following the manual (4.7.3: check TXBTO / cancel with TXBCR, update, add request) are not possible | explicit write to Tx buffer n incl. update procedure (debugfs, see [API.md](API.md)) |
-| B | TT interrupts | TTIE is fixed to 0x50C03, which includes SBC and SMC (start of basic/matrix cycle): one kernel log message **per basic cycle** | configurable TTIE, counters per TTIR bit instead of log messages |
-| C | TUR | TURCF is fixed (DC = 0x0800, NCL = 0) | configurable TURCF |
-| D | missing registers | TTOCN, TTGTP, TTTMK, TTIE, TTILS (write) and TTOST, TURNA, TTLGT, TTCTC, TTCPT, TTCSM (read) are not accessible: no gap control, no global time preset, no register time mark, no status | debugfs register access |
-| E | start of TT operation | must be done manually with `cccr_init_txbar` after `ip link set up` | explicit control command |
-| F | suspend/resume | `mttcan_hw_reinit()` restores filters and trigger memory, but not TTRMC, TTOCF and TTMLM (TTTMC is reset to its default) | shadow the TT configuration registers |
-| G | `tt_stop` | debug feature in the ISR that stops the controller after n TT interrupts | keep for debugging, document |
-| H | TT interrupt handling | the ISR stores a snapshot of TTIR, disables all interrupts and schedules NAPI. The poll function acknowledges with `TTIR = 0xFFFFFFFF`, which also clears TT interrupts that occurred **after** the snapshot: TT events get lost. TT events are delayed by the softirq and up to 64 RX frames | acknowledge only the handled bits; route the TT interrupts to the second interrupt line (`TTILS`, `ILE.EINT1`, int1 on the STM32MP15) with an own handler outside of NAPI |
-| I | RX path (NVIDIA HAL lists) | the HAL copies every received frame into a list element (`kzalloc(GFP_ATOMIC)`), the Linux part copies it again into an skb. In `mttcan_read_rcv_list()` the remaining list elements are leaked (and the frames lost) when the NAPI quota is reached (`if (!quota--) break;`) or an skb allocation fails (`return 0`): they stay in a local list on the stack | fix the error paths; later replace the lists with `can_rx_offload` (read in the IRQ handler, delivery via NAPI, sorted by timestamp) |
-| J | RX order | the poll function handles high priority message, Rx buffer, Rx FIFO 1 and Rx FIFO 0 one after the other: frames distributed to several FIFOs by filters are not delivered in chronological order | `can_rx_offload` with timestamp sorting |
-| K | CAN state handling | leaving error warning/passive only updates `can.state`, no error frame is sent (applications do not see the way back to error active). If EP and EW are reset in the same interrupt, the state is set to error warning although the controller is error active. Bus-off and restart are implemented in the driver (`drv_restart_work`) instead of using the CAN core | use `can_change_state()`, `can_bus_off()` and the restart of the CAN core (`do_set_mode`) |
-| L | bit timing constants | `tseg2_min = 0` (nominal and data) cannot be represented by the hardware, the maximum values are one too small (`tseg1_max 255`, `tseg2_max 127`, `sjw_max 127`, `brp_max 511`, data `tseg1_max 31`, `tseg2_max 15`, `sjw_max 15`) and data `brp_max = 15` instead of 32 | use the constants of the mainline `m_can` driver |
-| M | TT interrupts in event-driven mode | `mttcan_hw_init()` enables the TT interrupts (TTIE = 0x50C03) also without `tt-param` | enable TT interrupts only in TT mode |
-| N | log messages | "TT CAN feature is not supported" (only means: no `tt-param`), "ctrlmode %x" and "Bitrate set" on every configuration | adjust or use debug level |
+| # | Area | Limitation | Solution | Status |
+| - | ---- | ---------- | -------- | ------ |
+| A | Tx path in TT mode | frames are written to the first free Tx buffer (`ffs()`), so the mapping frame → Tx buffer → trigger element (`mnr`) depends on the write order only. Payload updates following the manual (4.7.3: check TXBTO / cancel with TXBCR, update, add request) are not possible | explicit write to Tx buffer n incl. update procedure (debugfs, see [API.md](API.md)) | open |
+| B | TT interrupts | TTIE is fixed to 0x50C03, which includes SBC and SMC (start of basic/matrix cycle): one kernel log message **per basic cycle** | configurable TTIE, counters per TTIR bit instead of log messages | done: counters per TTIR bit (`tt_irq_count[]`), only TT errors are printed (rate limited); configurable TTIE open (debugfs) |
+| C | TUR | TURCF is fixed (DC = 0x0800, NCL = 0) | configurable TURCF | open |
+| D | missing registers | TTOCN, TTGTP, TTTMK, TTIE, TTILS (write) and TTOST, TURNA, TTLGT, TTCTC, TTCPT, TTCSM (read) are not accessible: no gap control, no global time preset, no register time mark, no status | debugfs register access | open |
+| E | start of TT operation | must be done manually with `cccr_init_txbar` after `ip link set up` | explicit control command | open |
+| F | suspend/resume | `mttcan_hw_reinit()` restores filters and trigger memory, but not TTRMC, TTOCF and TTMLM (TTTMC is reset to its default) | shadow the TT configuration registers | open |
+| G | `tt_stop` | debug feature in the ISR that stops the controller after n TT interrupts | keep for debugging, document | kept |
+| H | TT interrupt handling | the ISR stores a snapshot of TTIR, disables all interrupts and schedules NAPI. The poll function acknowledges with `TTIR = 0xFFFFFFFF`, which also clears TT interrupts that occurred **after** the snapshot: TT events get lost. TT events are delayed by the softirq and up to 64 RX frames | acknowledge only the handled bits; route the TT interrupts to the second interrupt line (`TTILS`, `ILE.EINT1`, int1 on the STM32MP15) with an own handler outside of NAPI | done (step 6) |
+| I | RX path (NVIDIA HAL lists) | the HAL copies every received frame into a list element (`kzalloc(GFP_ATOMIC)`), the Linux part copies it again into an skb. In `mttcan_read_rcv_list()` the remaining list elements are leaked (and the frames lost) when the NAPI quota is reached (`if (!quota--) break;`) or an skb allocation fails (`return 0`): they stay in a local list on the stack | fix the error paths; later replace the lists with `can_rx_offload` (read in the IRQ handler, delivery via NAPI, sorted by timestamp) | done (step 6, `can_rx_offload`) |
+| J | RX order | the poll function handles high priority message, Rx buffer, Rx FIFO 1 and Rx FIFO 0 one after the other: frames distributed to several FIFOs by filters are not delivered in chronological order | `can_rx_offload` with timestamp sorting | done (step 6) |
+| K | CAN state handling | leaving error warning/passive only updates `can.state`, no error frame is sent (applications do not see the way back to error active). If EP and EW are reset in the same interrupt, the state is set to error warning although the controller is error active. Bus-off and restart are implemented in the driver (`drv_restart_work`) instead of using the CAN core | use `can_change_state()`, `can_bus_off()` and the restart of the CAN core (`do_set_mode`) | done (step 6) |
+| L | bit timing constants | `tseg2_min = 0` (nominal and data) cannot be represented by the hardware, the maximum values are one too small (`tseg1_max 255`, `tseg2_max 127`, `sjw_max 127`, `brp_max 511`, data `tseg1_max 31`, `tseg2_max 15`, `sjw_max 15`) and data `brp_max = 15` instead of 32 | use the constants of the mainline `m_can` driver | done (step 6) |
+| M | TT interrupts in event-driven mode | `mttcan_hw_init()` enables the TT interrupts (TTIE = 0x50C03) also without `tt-param` | enable TT interrupts only in TT mode | done (step 6) |
+| N | log messages | "TT CAN feature is not supported" (only means: no `tt-param`), "ctrlmode %x" and "Bitrate set" on every configuration | adjust or use debug level | done (step 6) |
 
 ### Port to mainline 7.4 and ARM32 (build fixes)
 
@@ -196,7 +197,7 @@ GCC 13.3):
 | `%lx` with `size_t` | `%zx` | done |
 | 64 bit division in `mttcan_init_cyclecounter()` (link error `__aeabi_uldivmod` on ARM32) | `div_u64()` | done |
 | probe error handling: most error paths return 0 after freeing the CAN device, `devm_ioremap_resource()` checked for NULL instead of `IS_ERR()`, clocks not disabled when `mttcan_hw_init()` fails, IRQ error code (e.g. `-EPROBE_DEFER`) replaced | error codes set, `IS_ERR()`, missing exit label, IRQ error code returned | done |
-| bus-off restart: the echo skbs of the frames discarded by the restart (CCCR.CCE resets TXBRP/TXFQS) are not freed: `can_put_echo_skb: BUG! echo_skb 1 is occupied!` (found in the bus-off test) | free the echo skbs before the restart | done, to be re-tested |
+| bus-off restart: the echo skbs of the frames discarded by the restart (CCCR.CCE resets TXBRP/TXFQS) are not freed: `can_put_echo_skb: BUG! echo_skb 1 is occupied!` (found in the bus-off test) | free the echo skbs before the restart; superseded in step 6 by the restart of the CAN core (`can_restart()` frees the echo skbs) | done, to be re-tested |
 
 Result: the driver builds without warnings (`W=1`) for ARM32 and links
 to `mttcan.ko`.

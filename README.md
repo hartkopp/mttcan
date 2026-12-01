@@ -54,7 +54,7 @@ commits on top of an unmodified import of the NVIDIA sources.
 | 3 | Port to mainline 7.4 and ARM32: remove the NVIDIA/Tegra dependencies (conftest, `nvpps`, Tegra headers), resolve the `NV_*` conftest switches to the current kernel API, ARM32 fixes (`spec_bar()`, arm64 counter access, 64 bit divisions, format strings) | done |
 | 4 | STM32MP15 integration: compatible `st,stm32mp15-mttcan`, resources by name, clocks `hclk`/`cclk`, shared `FDCAN_R` reset, optional Tegra glue registers, shared message RAM, DT for FDCAN1 on the DK1; fix of the probe error handling | done (not tested on hardware yet) |
 | 5 | Event-driven (non-TT) test: `mttcan` on FDCAN1 against mainline `m_can` on FDCAN2 (see [Test results](#test-results-step-5)) | done (bus-off restart fix to be re-tested) |
-| 6 | Remove the NVIDIA HAL: direct register and message RAM access without the OS independent HAL layer and its RX/Tx event lists, `can_rx_offload` for the RX path, TT interrupts on the second interrupt line outside of NAPI (see [API_NV.md](API_NV.md), H - J) | open |
+| 6 | Remove the NVIDIA HAL (see [Driver structure](#driver-structure-after-step-6) and [API_NV.md](API_NV.md), H - N): Tegra support removed, flat source directory, `can_rx_offload` instead of the HAL message lists, CAN core state handling and bus-off restart, bit timing constants of `m_can`, TT interrupts on interrupt line 1, HAL controller struct merged into `mttcan_priv` | done (not tested on hardware yet) |
 | 7 | Fix the NVIDIA sysfs interface (see [API_NV.md](API_NV.md)) | open |
 | 8 | New debugfs interface for diagnosis and full TT control (see [API.md](API.md)) | open |
 | 9 | Test scripts/programs for the TT features | open |
@@ -136,7 +136,42 @@ Software: Debian trixie with a mainline kernel as described in
 | [API.md](API.md) | The new debugfs/sysfs interface of this project |
 | [API_NV.md](API_NV.md) | The NVIDIA sysfs interface and the fixes |
 
+## Driver structure (after step 6)
+
+```
+drivers/net/can/mttcan/
+  mttcan.h        driver data (struct mttcan_priv), constants, prototypes
+  mttcan_regs.h   M_TTCAN register definitions
+  mttcan_core.c   probe/remove, netdev ops, IRQ handlers, RX/Tx paths,
+                  CAN state handling, bit timing, HW timestamps
+  mttcan_hw.c     controller configuration (CCCR, bit timing, Tx/Rx
+                  buffers, filters, timestamp counter)
+  mttcan_intr.c   interrupt register access
+  mttcan_mram.c   message RAM layout and access (Rx/Tx elements,
+                  filters, trigger memory)
+  mttcan_tt.c     TT configuration (TTRMC, TTOCF, TTMLM, TURCF, TTTMC)
+  mttcan_sysfs.c  NVIDIA sysfs interface (see API_NV.md)
+```
+
+Interrupt handling:
+
+* `int0`: one hard IRQ handler reads IR, acknowledges exactly the read
+  bits and handles everything directly: Rx FIFOs/buffers are read into
+  skbs, error frames are created, and all skbs are queued into
+  `can_rx_offload` sorted by the 16 bit hardware timestamp. The Tx
+  completion uses the Tx event FIFO (message marker = Tx buffer index, Tx
+  timestamp for the order of the echo skb).
+* `int1`: TT interrupts in time-triggered mode (`TTILS`), counted per
+  source in `tt_irq_count[]`, only TT errors are printed.
+* CAN state changes with `can_change_state()`, bus-off and restart with
+  `can_bus_off()` and the CAN core restart (`restart-ms`).
+
 ## Test results (step 5)
+
+**Note:** the tests below were done before the rework of step 6. They
+have to be repeated with the reworked driver (rx-offload, Tx event FIFO,
+CAN core state handling and restart).
+
 
 STM32MP157A-DK1, Linux 7.4-rc5, FDCAN1 with `mttcan` (`can1`), FDCAN2 with
 mainline `m_can` (`can0`), PCAN-USB Pro FD on a host as observer. CAN
@@ -202,8 +237,8 @@ FDCAN1 is configured for event-driven operation (Tx FIFO). For
 time-triggered operation add `tt-param = <1 0>;` and change `tx-config`
 to dedicated Tx buffers (`<16 0 0 64>`) in the device tree.
 
-**Note:** the driver builds for ARM32 without warnings (`W=1`), but it has
-not been tested on the hardware yet (step 5).
+**Note:** the driver builds for ARM32 without warnings (`W=1`). The rework
+of step 6 has not been tested on the hardware yet.
 
 ## License
 
