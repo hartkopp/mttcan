@@ -1,0 +1,597 @@
+# TTCAN with the M_TTCAN controller
+
+This document describes what time-triggered CAN (TTCAN, ISO 11898-4) is
+used for and what the Bosch M_TTCAN controller can generate and process
+in hardware. It is the basis for the discussion of a Linux API: first
+know what is possible, then decide what is worth an interface.
+
+Source: Bosch M_TTCAN user's manual, revision 3.3.0
+(`doc/mttcan_users_manual_v330-2.pdf`). Section numbers in brackets
+refer to this manual.
+
+## Contents
+
+1. [Idea](#1-idea)
+2. [Roles of the nodes](#2-roles-of-the-nodes)
+3. [Operation modes (levels)](#3-operation-modes-levels)
+4. [Time base](#4-time-base)
+5. [Schedule: basic cycle, system matrix, time windows](#5-schedule-basic-cycle-system-matrix-time-windows)
+6. [Trigger memory](#6-trigger-memory)
+7. [Message handling](#7-message-handling)
+8. [Synchronization, master states and error levels](#8-synchronization-master-states-and-error-levels)
+9. [Gaps: event-synchronized time-triggered operation](#9-gaps-event-synchronized-time-triggered-operation)
+10. [Global time, clock calibration and external synchronization](#10-global-time-clock-calibration-and-external-synchronization)
+11. [Events, interrupts and hardware signals](#11-events-interrupts-and-hardware-signals)
+12. [Use cases](#12-use-cases)
+13. [What can be tested with our setup](#13-what-can-be-tested-with-our-setup)
+
+## 1. Idea
+
+In event-driven CAN (ISO 11898-1) a node transmits whenever the
+application requests it. The bus access is decided by the arbitration
+(CAN ID priority). The latency of a frame depends on the bus load.
+
+In time-triggered CAN (ISO 11898-4) the bus time is divided into
+**time windows** which are repeated periodically. Each node transmits
+its frames at **predefined points in time** relative to a common time
+base. The time base is established by a **reference message** which is
+sent periodically by a **time master**. All nodes synchronize to the
+start of frame (SoF) of the reference message.
+
+```
+event-driven:   frames start whenever requested, order by arbitration
+
+  ---A---B-B----A-----C--A-B-------A-----C----B------> bus
+
+time-triggered: frames start at fixed time marks after the reference message
+
+  |Ref| A |  B  | C |      |Ref| A |  B  | C |      |Ref| ...
+  ^                        ^                        ^
+  start of basic cycle     start of basic cycle     ...
+  (reference message SoF)
+```
+
+TTCAN is a session layer on top of the unchanged CAN protocol: the same
+frames, the same physical layer, the same error handling (with an
+additional TTCAN error handling on top). Time-triggered and arbitrating
+(event-driven) traffic can be mixed within the schedule.
+
+The M_TTCAN implements the complete schedule handling in hardware (the
+"frame synchronization entity", FSE): the host only configures the
+schedule and provides the payload, the controller starts the
+transmissions at the time marks.
+
+## 2. Roles of the nodes
+
+[4.1, 4.2.2]
+
+| Role | Description |
+| ---- | ----------- |
+| **current time master** | transmits the reference messages (TTOST.MS = 11) |
+| **backup time master** | potential time master that currently receives the reference messages (TTOST.MS = 10) |
+| **time slave** | receives the reference messages only (TTOCF.TM = 0, TTOST.MS = 01) |
+
+- Up to **8 potential time masters**. The three LSBs of the reference
+  message CAN ID are the **master priority** (0 = highest). All other ID
+  bits identify the reference message (TTRMC.RID).
+- When all potential time masters are configured, the node with the
+  highest priority becomes the current time master.
+- When the current time master fails, the **backup time master with
+  the highest priority takes over**: each backup master waits for its
+  Tx_Ref_Trigger plus its **initial reference trigger offset**
+  (TTOCF.IRTO, recommended: priority × drift factor). The backup with
+  the smallest offset starts the reference message first.
+
+```
+          basic cycle n                         basic cycle n+1
+ |Ref(prio 0)| ... windows ... |   no Ref!   |Ref(prio 1)| ...
+ ^                             ^   ^         ^
+ master 0 (current)            |   |         backup master 1 starts at
+                               |   |         Tx_Ref_Trigger + IRTO(1)
+          Tx_Ref_Trigger ------+   |
+          (master 0 failed)        +-- backup master 2 would start
+                                       later (IRTO(2) > IRTO(1))
+```
+
+A time master may also transmit other messages.
+
+## 3. Operation modes (levels)
+
+[4.1, 4.2.2, 4.9] Configured with TTOCF.OM (the last step of the
+configuration).
+
+| TTOCF.OM | Mode | Schedule | Time base | Reference message |
+| -------- | ---- | -------- | --------- | ----------------- |
+| 00 | event-driven CAN (ISO 11898-1) | none | – | – |
+| 01 | **TTCAN Level 1** | time windows, trigger memory | cycle time (NTU = nominal bit time) | ≥ 1 data byte |
+| 10 | **TTCAN Level 2** | time windows, trigger memory, optional gaps | cycle time + **global time**, clock calibration | ≥ 4 data bytes |
+| 11 | **TTCAN Level 0** (not part of ISO 11898-4) | none (event-driven CAN) | **global time**, clock calibration | ≥ 4 data bytes, sent from Tx buffer 0 |
+
+Additionally:
+
+- **TTOCF.GEN**: strictly time-triggered (0) or external
+  event-synchronized time-triggered operation with **gaps** (1). Gaps
+  need Level 2 (section 4.2.2: in Level 1 the Next_is_Gap bit is
+  ignored; section 4.1.1 also mentions GEN for Level 1 – to be verified
+  on the hardware). Not available in Level 0.
+- **TTOCF.EECS**: external clock synchronization of the time master
+  (Level 0/2).
+- All potential time masters of a network use the same level. Time
+  slaves may operate in Level 1 in a Level 2 network.
+
+**Level 0** keeps the hardware for the calibrated global time of Level 2
+available for normal event-driven CAN: no trigger memory, no time
+windows, but a synchronized global time in all nodes. The reference
+message is sent from Tx buffer 0 whenever the host sets the transmission
+request. At cycle time IRTO × 0x200 the interrupt TTIR.TTMI reminds the
+host to request the next reference message.
+
+### Reference message content
+
+[4.1.1 – 4.1.3] The time master's FSE fills in the first byte(s), the
+rest of the 8 data bytes can be application payload (taken from Tx
+buffer 0 if TTRMC.RMPS is set).
+
+```
+Level 1:
+  byte 0:  | Next_is_Gap | res | Cycle_Count[5:0] |
+
+Level 0/2:
+  byte 0:  | Next_is_Gap | res | Cycle_Count[5:0] |
+  byte 1:  | NTU_Res[6:0]                | Disc_Bit |
+  byte 2:  | Master_Ref_Mark[7:0]                   |
+  byte 3:  | Master_Ref_Mark[15:8]                  |
+  byte 4..7: optional payload (Tx buffer 0)
+```
+
+## 4. Time base
+
+[4.2.1, 4.5]
+
+| Term | Description |
+| ---- | ----------- |
+| **NTU** | network time unit, unit of all TTCAN times. Level 1: nominal CAN bit time. Level 0/2: a fraction of the physical second |
+| **TUR** | time unit ratio, NTU = CAN clock period × TUR, TUR = TURNA.NAV / TURCF.DC (non-integer) |
+| **local time** | 16 bit counter (+ 3 bit fraction), incremented every NTU |
+| **Sync_Mark** | local time captured at the sample point of the SoF of **every** frame |
+| **Ref_Mark** | the Sync_Mark of the last valid reference message |
+| **cycle time** | local time − Ref_Mark: time since the start of the basic cycle (TTCTC.CT) |
+| **cycle count** | number of the basic cycle within the system matrix (TTCTC.CC) |
+| **global time** | local time + local offset (Level 0/2 only, TTLGT.GT): the time of the time master |
+| **Master_Ref_Mark** | the Ref_Mark of the time master, transmitted in the reference message |
+
+```
+ local time   ----|----|----|----|----|----|----|----|----|----> (NTU ticks)
+
+ reference message      SoF
+ on the bus             v
+                  ______|Ref msg|____________________________
+                        ^
+                        Sync_Mark captured at the SoF sample point,
+                        becomes Ref_Mark when the reference message
+                        is valid (end of frame)
+
+ cycle time             0   1   2   3   4  ...  (restarts with every
+                                                 valid reference message)
+
+ global time  (Level 0/2) = local time + local offset
+              local offset = Master_Ref_Mark (received) - own Ref_Mark
+```
+
+The cycle time is restarted when the reference message has been
+transmitted or received successfully. Therefore the cycle time is never
+smaller than the length of the reference message (except during
+initialization) [4.2.3].
+
+Length of a basic cycle: time mark of the Tx_Ref_Trigger + 1 NTU + 1
+CAN bit time.
+
+## 5. Schedule: basic cycle, system matrix, time windows
+
+### Basic cycle and time windows
+
+[4.2.2, 4.7.3] A **basic cycle** starts with the reference message and
+consists of time windows. The start of each time window is a **time
+mark** (cycle time in NTU).
+
+```
+cycle time: 0                                                    Tx_Ref_Trigger
+            |                                                    |
+            v                                                    v
+            +-----+---------+---------+-----------------+-------+-----+
+            | Ref | excl.   | arbitr. | merged arbitr.  | free  | Ref | ...
+            | msg | window  | window  | window          |       | msg |
+            +-----+---------+---------+-----------------+-------+-----+
+                  ^         ^         ^                         ^
+                  |         |         |                         next basic cycle
+                  |         |         Tx_Trigger_Merged ...
+                  |         |         ... Tx_Trigger_Arbitration
+                  |         Tx_Trigger_Arbitration
+                  Tx_Trigger_Single / Tx_Trigger_Continuous
+```
+
+| Window type | Bus access | Retransmission after error | Typical use |
+| ----------- | ---------- | -------------------------- | ----------- |
+| **exclusive** | one predefined frame, no competition | not in the same window: next matching window | periodic state messages, deterministic latency |
+| **arbitrating** | several nodes may start, CAN arbitration decides | next matching window | spontaneous messages with bounded latency |
+| **merged arbitrating** | several consecutive windows merged into one, up to 3 messages per node, may start before their time mark | within the same merged window | bursts of spontaneous messages from several nodes |
+| **free** | no trigger, reserved for later extensions | – | – |
+
+In exclusive and arbitrating windows a failed transmission is not
+repeated immediately but at the next matching trigger of this message
+[4.7.3.1, 4.7.3.2]; only in merged arbitrating windows a message may be
+retransmitted within the same window [4.7.3.3]. (The NVIDIA driver
+additionally sets CCCR.DAR in TT mode.)
+
+### Tx enable window
+
+[4.2.2] A transmission may only start within the **Tx enable window**
+(TTMLM.TXEW + 1 NTU) after the time mark. If the bus is not idle at
+that point (e.g. a previous frame overlaps), the transmission is skipped
+for this window.
+
+```
+          time mark of the Tx_Trigger
+          |
+          v<-- TXEW -->|
+  --------+============+-------------------------
+          ^            ^
+          SoF sample point must be in here,
+          otherwise no transmission in this window
+```
+
+### System matrix
+
+[4.2.3.3] The schedule is not limited to one basic cycle: the
+**system matrix** consists of 1, 2, 4, 8, 16, 32 or 64 basic cycles
+(cycle count 0 .. TTMLM.CCM). Each trigger has a **cycle code** which
+selects in which basic cycles it is active:
+
+| Cycle code | Active in |
+| ---------- | --------- |
+| `0b000000x` | every basic cycle |
+| `0b000001c` | every 2nd basic cycle, cycle count mod 2 = c |
+| `0b00001cc` | every 4th basic cycle, cycle count mod 4 = cc |
+| ... | ... |
+| `0b1cccccc` | every 64th basic cycle, cycle count mod 64 = cccccc |
+
+Example: system matrix with 4 basic cycles (TTMLM.CCM = 3):
+
+```
+             time window:  1        2        3        4       (Ref)
+cycle count 0:          | A      | B      | arb.   | C      | Ref
+cycle count 1:          | A      | D      | arb.   | free   | Ref
+cycle count 2:          | A      | B      | arb.   | C      | Ref
+cycle count 3:          | A      | E      | arb.   | free   | Ref
+                          |        |                 |
+                          |        |                 C: every 2nd cycle, offset 0
+                          |        B: every 2nd cycle, offset 0
+                          |        D: every 4th cycle, offset 1
+                          |        E: every 4th cycle, offset 3
+                          A: every basic cycle
+```
+
+So a message can be scheduled with periods of 1, 2, 4, ... 64 basic
+cycles and a phase offset within this period.
+
+## 6. Trigger memory
+
+[4.2.3, 2.4.7] Each node has its own **trigger list** (up to 64
+elements in the message RAM), sorted by time mark. It contains only the
+triggers relevant for this node: its own Tx windows, the Rx windows it
+wants to monitor, and the reference message triggers.
+
+Trigger element: time mark TM, cycle code CC, type, message number MNR
+(Tx buffer 0..31 or filter element 0..127), filter type, message status
+count MSC, TMIN/TMEX (event generation), ASC.
+
+| Type | Effect |
+| ---- | ------ |
+| **Tx_Ref_Trigger** | time master: transmit the reference message (end of the basic cycle) |
+| **Tx_Ref_Trigger_Gap** | as above, used while in a gap (event-synchronized operation): latest point to finish the gap |
+| **Tx_Trigger_Single** | exclusive window: transmit Tx buffer MNR once (TXBRP reset after success) |
+| **Tx_Trigger_Continuous** | exclusive window: transmit Tx buffer MNR in every matching window (TXBRP stays set) |
+| **Tx_Trigger_Arbitration** | arbitrating window (also the last element of a merged window) |
+| **Tx_Trigger_Merged** | start/part of a merged arbitrating window |
+| **Watch_Trigger** | "the reference message is missing": severe error S3 when reached |
+| **Watch_Trigger_Gap** | the same while in a gap |
+| **Rx_Trigger** | check that the message of filter element MNR was received since the start of cycle / the previous Rx_Trigger, update MSC |
+| **Time_Base_Trigger** | no bus action: only generate events (TMIN/TMEX) or switch ASC |
+| **End_of_List** | illegal type, marks unused elements (configuration error when reached before the watch trigger) |
+
+Typical trigger list of a **potential time master** (time slaves: the
+same without the Tx_Ref_Trigger(s)):
+
+```
+ TM1  Tx_Trigger_Single  (Tx buffer 2, CC every cycle)
+ TM2  Rx_Trigger         (filter 5, CC every 2nd cycle)
+ TM3  Tx_Trigger_Arbitration (Tx buffer 3)
+ TM6  Tx_Ref_Trigger            <- end of basic cycle, next reference message
+ TM7  Watch_Trigger             <- reached only if the reference message failed
+      End_of_List ...
+```
+
+Node specific restrictions [4.2.3.2]: no two triggers active at the same
+cycle time and cycle count, no Rx/Time_Base_Trigger inside a Tx enable
+window, time marks must be larger than the length of the reference
+message, the host clock and message RAM speed limit the minimum distance
+between triggers.
+
+The trigger memory may only be written in INIT state: the schedule is
+static during operation.
+
+## 7. Message handling
+
+### Transmission
+
+[4.7.3] Each Tx_Trigger refers to a dedicated Tx buffer (there is no Tx
+FIFO/queue in Level 1/2). The schedule is fixed, the **payload is
+updated by the host** in time, synchronized to the cycle:
+
+```
+Tx_Trigger_Single / _Merged / _Arbitration:
+  1. wait until the previous transmission is done (TXBTO)
+  2. write the new payload into the Tx buffer
+  3. add request (TXBAR) -> sent at the next matching time mark
+
+Tx_Trigger_Continuous:
+  1. cancellation request (TXBCR), wait for TXBCF
+  2. write the new payload into the Tx buffer
+  3. add request (TXBAR)
+```
+
+The Tx handler copies the message from the message RAM at the trigger
+**before** the Tx_Trigger. From then on the buffer must not be changed.
+A Time_Base_Trigger can be placed before the Tx_Trigger to define this
+point in time (and to notify the host with TMIN).
+
+```
+           Time_Base_Trigger (TMIN=1)       Tx_Trigger
+           |                                |
+  ---------v--------------------------------v=========> 
+           ^ TTIR.TTMI: host must have      ^ frame starts
+           | finished the payload update    |
+           |<--- buffer is read by the ---->|
+                 Tx handler, no updates
+```
+
+### Reception
+
+[4.7.2] Received messages are stored in the Rx FIFOs/buffers as in
+event-driven CAN (acceptance filtering is independent of the schedule).
+Rx_Triggers only **monitor** periodic messages in exclusive windows.
+
+### Message status count (MSC)
+
+[2.4.7, 4.7] 3 bit counter per trigger element for periodic messages in
+exclusive windows:
+
+- Tx: +1 if the transmission could not be started in the window or
+  failed, −1 if it was successful.
+- Rx: −1 if the expected message (filter element MNR) was received
+  before the Rx_Trigger, +1 if not.
+
+The MSCs feed the TTCAN error levels (scheduling errors, section 8).
+
+## 8. Synchronization, master states and error levels
+
+### Synchronization state (TTOST.SYS)
+
+[4.2.4]
+
+```
+         CCCR.INIT reset
+              |
+              v
+      +---------------+  1st reference   +---------------+  2nd reference
+      | Out_of_Sync   |----------------->| Synchronizing |---------------+
+      | (00)          |     message      | (01)          |   message     |
+      +---------------+                  +---------------+               |
+         only the reference                                              |
+         message may be sent                     Next_is_Gap = 0 /       |  Next_is_Gap = 1
+                                         +-------------------------------+-----------+
+                                         v                                           v
+                                 +---------------+     Next_is_Gap = 1      +---------------+
+                                 | In_Schedule   |------------------------->| In_Gap        |
+                                 | (11)          |<-------------------------| (10)          |
+                                 +---------------+  reference message,     +---------------+
+                                    all Tx/Rx triggers enabled  Next_is_Gap = 0
+```
+
+Tx_Triggers and Rx_Triggers are only active in In_Schedule and In_Gap.
+A node which sees other frames but no reference message before reaching
+the watch trigger assumes a fatal error (S3, bus monitoring mode).
+
+### Master state (TTOST.MS)
+
+00 Master_Off, 01 time slave, 10 backup time master, 11 current time
+master.
+
+### Error levels (TTOST.EL)
+
+[4.6] TTCAN error levels on top of the CAN error states:
+
+| Level | Meaning | Reaction of the controller | Causes |
+| ----- | ------- | -------------------------- | ------ |
+| S0 | no error | – | – |
+| S1 | warning | notification only | Scheduling_Error_1 (MSC differences > 2, Rx MSC = 7), Tx_Underflow (fewer Tx_Triggers than TTMLM.ENTT in a matrix cycle) |
+| S2 | error | **no transmissions** in exclusive/arbitrating windows; masters still send reference messages with maximum offset | Scheduling_Error_2 (Tx MSC = 7), Tx_Overflow (more Tx_Triggers than TTMLM.ENTT) |
+| S3 | severe error | **all bus activity stopped**, bus monitoring mode, until reconfiguration | Config_Error, Watch_Trigger_Reached (reference message missing), Application_Watchdog, CAN bus-off |
+
+The **application watchdog** (TTOCF.AWL, up to 256 NTU) must be served
+by reading TTOST: if the application stops, the node stops its bus
+activity (fail silent).
+
+## 9. Gaps: event-synchronized time-triggered operation
+
+[4.3] With TTOCF.GEN = 1 the schedule can be suspended between basic
+cycles by a **gap**. The next basic cycle starts with the next
+reference message, synchronized to an event.
+
+```
+ Ref (Next_is_Gap=1)                                  event
+ |                                                    |
+ v                basic cycle                         v
+ +-----+----+----+----+--------+     Gap (bus idle)   +-----+----+----
+ | Ref | A  | B  | C  |  ...   |......................| Ref | A  | ...
+ +-----+----+----+----+--------+                      +-----+----+----
+                               ^                      ^
+                               TTOST.GSI (gap         Ref sent at the event,
+                               started)               latest at Tx_Ref_Trigger_Gap
+```
+
+Starting a gap (current time master):
+- software: TTOCN.NIG = 1 -> the next reference message has
+  Next_is_Gap = 1
+- hardware: TTOCN.GCS = 1 and level at input `m_ttcan_evt`
+
+Finishing a gap (any potential time master):
+- software: TTOCN.FGP = 1
+- hardware: TTOCN.GCS = 1 and edge at input `m_ttcan_evt`
+- time-triggered: TTOCN.TMG = 1 and the next register time mark
+  interrupt (TTTMK)
+- at the latest: Tx_Ref_Trigger_Gap
+
+Use: synchronize the communication schedule to an external process,
+e.g. the rotation of an engine or a machine cycle.
+
+## 10. Global time, clock calibration and external synchronization
+
+[4.5, 4.11] Level 0/2 only.
+
+**Global time**: all nodes share the local time of the time master.
+Each receiver calculates its local offset from the Master_Ref_Mark in
+the reference message. TTLGT.GT is low pass filtered (continuous and
+monotonic), except at a signalled discontinuity (Disc_Bit).
+
+**Clock calibration** (TTOCF.ECC): each receiver compares the length of
+a basic cycle in local time and in global time and adapts its TUR
+(TURNA.NAV), so that its NTU has the same length as the NTU of the time
+master. The deviation is limited by the synchronization deviation limit
+(TTOCF.LDSDL), TTOST.QCS shows if the calibration is active.
+
+```
+ master:   |<-------- basic cycle: 1000 NTU (master clock) -------->|
+           Ref                                                      Ref
+ slave:    |<-------- measured: 1003 local NTU --------------------->|
+                      -> slave clock is 0.3 % too fast
+                      -> TURNA.NAV corrected, slave NTU stretched
+```
+
+**External clock synchronization** of the time master (TTOCF.EECS):
+- clock speed: write a new TURCF.NCL, activate with TTOCN.ECS (at the
+  next basic cycle)
+- clock phase: write the offset to TTGTP, activate with TTOCN.SGT (the
+  next reference message has Disc_Bit = 1)
+- the stop watch can measure the external clock (see section 11)
+
+**Synchronization to an external schedule** [4.11]: the time master
+can lock the phase of its basic cycle to the rising edge at
+`m_ttcan_evt` (TTOCN.ESCN, target phase TTGTP.CTP, lock within 9 NTU
+shown by TTOST.SPL), e.g. to couple two TTCAN networks or a TTCAN and a
+FlexRay network.
+
+## 11. Events, interrupts and hardware signals
+
+### TT interrupts (TTIR)
+
+[4.8]
+
+| Group | Flags | Meaning |
+| ----- | ----- | ------- |
+| fatal errors (communication stopped) | CER, AW, WT, IWT | configuration error, application watchdog, watch trigger (reference message missing), init watch trigger |
+| disturbances | ELC, SE1, SE2, TXO, TXU, GTE | error level changed, scheduling errors, Tx count over/underflow, global time error |
+| time events | GTD, GTW, SWE, TTMI, RTMI | global time discontinuity/wrap, stop watch event, trigger time mark (TMIN), register time mark (TTTMK) |
+| schedule events | SOG, CSM, SMC, SBC | start of gap, change of synchronization mode, start of matrix cycle, start of basic cycle |
+
+The schedule events let the application synchronize itself to the
+communication schedule (e.g. update the payload after SBC).
+
+### Time values for the application
+
+| Register | Content |
+| -------- | ------- |
+| TTCTC | cycle time and cycle count |
+| TTLGT | local time and global time |
+| TTCSM | cycle sync mark: SoF of the last frame relative to the reference message |
+| TTCPT | stop watch value (captured cycle/local/global time) |
+| TTTMK | register time mark: interrupt (and pulse) when cycle/local/global time reaches a value |
+| TTOST | synchronization state, master state, error level, quality of clock and global time |
+
+### Hardware signals of the M_TTCAN
+
+| Signal | Direction | Function |
+| ------ | --------- | -------- |
+| `m_ttcan_evt` | input | gap control (start/finish gap), synchronization to an external schedule |
+| `m_ttcan_swt` | input | stop watch trigger: capture cycle/local/global time |
+| `m_ttcan_tmp` | output | trigger time mark pulse (TMEX in a trigger element) |
+| `m_ttcan_rtp` | output | register time mark pulse (TTTMK) |
+| `m_ttcan_soc` | output | start of cycle pulse (basic or matrix cycle, TTMLM.CSS) |
+| `m_ttcan_ascm`, `m_ttcan_asct` | output | switch the transceiver to an ASC module (e.g. UART) in ASC windows |
+
+The outputs can e.g. trigger sampling or actuation synchronized to the
+bus schedule, or be connected to `m_ttcan_evt`/`m_ttcan_swt` of another
+TTCAN node to couple two networks [4.2.1.1].
+
+**Open question for the STM32MP15**: whether and where these signals are
+connected (e.g. to timers or pins) has to be checked in the STM32MP15
+reference manual (RM0436). Without them the software alternatives
+remain: TTOCN.NIG/FGP for gaps, TTTMK/RTMI for time-triggered actions,
+the TT interrupts for synchronization of the application.
+
+### Asynchronous serial communication (ASC)
+
+[4.10] In Level 1/2 the time base can switch the CAN transceiver to an
+external ASC module (e.g. a UART) for predefined windows, allowing
+non-CAN data with higher bit rates on the same wires. This needs the
+`m_ttcan_ascm`/`m_ttcan_asct` signals and an ASC module, it is most
+likely not usable on the STM32MP15. (Note: the ASC encoding differs
+between section 4.10 and the trigger element description 2.4.7.)
+
+## 12. Use cases
+
+| Use case | What TTCAN provides | Level | Main features |
+| -------- | ------------------- | ----- | ------------- |
+| **Deterministic periodic communication** (control loops, sensor/actuator data) | each message in its exclusive window, latency and jitter independent of the bus load | 1 | basic cycle, exclusive windows, Tx_Trigger_Continuous/Single |
+| **Mixed traffic** | periodic messages deterministic, spontaneous messages with bounded latency | 1 | exclusive + arbitrating/merged windows |
+| **Different periods / multiplexing** | messages every 1, 2, 4 ... 64 basic cycles with phase offsets | 1 | system matrix, cycle codes |
+| **Supervision of periodic messages** | detection of missing/late messages in hardware | 1 | Rx_Trigger, MSC, scheduling errors |
+| **Fail silent nodes** | a node stops its bus activity if the application hangs or the schedule is broken | 1 | application watchdog, error level S3 |
+| **Time master redundancy** | the schedule continues if the time master fails | 1 | potential time masters, priorities, IRTO |
+| **Application synchronized to the bus** | software runs in phase with the communication (e.g. compute between two windows) | 1 | SBC/SMC/TTMI interrupts, Time_Base_Trigger, `m_ttcan_soc` |
+| **Distributed global time** | all nodes share one time with clock drift compensation, e.g. for timestamps of distributed measurements | 0, 2 | global time, clock calibration |
+| **Global time without schedule** | synchronized time base in an otherwise event-driven network | 0 | Level 0 |
+| **Synchronization to external events** | schedule restarts in phase with an external process (engine, machine cycle) | 2 + GEN | gaps, `m_ttcan_evt` or TTOCN.FGP |
+| **Synchronization to an external clock** | global time locked to an external reference (e.g. GPS/PTP via the time master) | 2 (0) | EECS, TURCF.NCL/TTOCN.ECS, TTGTP/TTOCN.SGT, stop watch |
+| **Coupling of networks** | two TTCAN networks (or TTCAN and FlexRay) in phase | 2 | TTOCN.ESCN, `m_ttcan_evt`, time mark outputs |
+| **Time measurement** | capture the cycle/local/global time at external events | 1, 0, 2 | stop watch (`m_ttcan_swt`) |
+| **Non-CAN data on the CAN wires** | ASC windows for other protocols | 1, 2 | ASC |
+
+## 13. What can be tested with our setup
+
+Setup phases see the [README](README.md#test-setup).
+
+| Feature | One DK1 + PEAK (phase 1) | Two DK1 (phase 2) | Notes |
+| ------- | ------------------------ | ----------------- | ----- |
+| Level 1 time master, reference message, cycle count | yes | yes | observe period and jitter with the PEAK hardware timestamps |
+| exclusive / arbitrating / merged windows | yes | yes | disturbing traffic from FDCAN2 or the PEAK |
+| system matrix, cycle codes | yes | yes | |
+| Rx_Trigger, MSC, scheduling errors | yes | yes | periodic messages from FDCAN2/PEAK |
+| watch trigger, error levels, application watchdog | yes | yes | |
+| time slave | with a software time master (e.g. `CAN_BCM`) | yes | software master: jitter, limited value for Level 2 |
+| time master failover | – | yes | needs two potential time masters |
+| Level 2 global time, clock calibration | limited | yes | two independent oscillators |
+| Level 0 | yes | yes | |
+| gaps (software control: NIG/FGP/TMG) | yes | yes | |
+| gaps / external sync via `m_ttcan_evt`, stop watch, time mark outputs | ? | ? | depends on the STM32MP15 signal routing (RM0436) |
+| ASC | no | no | no ASC module |
+
+Note: the NVIDIA driver currently uses a fixed TUR (TURCF) and has no
+access to TTOCN, TTGTP, TTTMK and the time registers (see
+[API_NV.md](API_NV.md), C and D). These are needed for most of the
+features above and are part of the planned debugfs interface
+([API.md](API.md)).
+
+---
+
+*Documented by Claude Opus 5.5*

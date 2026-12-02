@@ -133,6 +133,7 @@ Software: Debian trixie with a mainline kernel as described in
 | `nvidia-oot/` | Original NVIDIA sources from Jetson Linux r39.2 (`public_sources.tbz2`): driver and Tegra264 DT binding |
 | `doc/mttcan_users_manual_v330-2.pdf` | Bosch M_TTCAN user's manual, revision 3.3.0 |
 | `patches/` | The patch series for the Linux kernel (driver patches only) |
+| [TTCAN.md](TTCAN.md) | TTCAN use cases and what the M_TTCAN controller can generate and process |
 | [API.md](API.md) | The new debugfs/sysfs interface of this project |
 | [API_NV.md](API_NV.md) | The NVIDIA sysfs interface and the fixes |
 
