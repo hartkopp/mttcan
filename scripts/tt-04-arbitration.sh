@@ -7,8 +7,16 @@
 # repeated at the next matching Tx_Trigger, the MSC is not updated.
 #
 # Event traffic from FDCAN2 (m_can) during the recording with CANGEN:
-#   CANGEN="-g 0.5 -I 150 -L 8 -D i" ./tt-04-arbitration.sh  (higher priority than 0x200)
-#   CANGEN="-g 0.5 -I 300 -L 8 -D i" ./tt-04-arbitration.sh  (lower priority than 0x200)
+#   CANGEN="-g 5 -I 150 -L 8 -D i" ./tt-04-arbitration.sh  (higher priority than 0x200)
+#   CANGEN="-g 5 -I 300 -L 8 -D i" ./tt-04-arbitration.sh  (lower priority than 0x200)
+#
+# The event traffic does not know the schedule: a frame on the bus at the
+# time mark of the Tx_Ref_Trigger delays the reference message by up to
+# one frame (8 byte classic frame: up to ~135 bit = 135 NTU). The
+# Watch_Trigger must leave room for this, otherwise it is reached (TTIR.WT,
+# error level S3, all TT communication stopped until the next start).
+# A frame of the arbitrating window is only started if the bus is idle
+# within the Tx enable window (TTMLM.TXEW + 1 NTU, maximum 16 NTU).
 
 . "$(dirname "$0")/common.sh"
 
@@ -17,13 +25,13 @@ reset_config
 echo level1 > $D/mode
 echo "sid=0x100" > $D/cfg/TTRMC
 echo "tm=1" > $D/cfg/TTOCF
-echo "ccm=0 entt=1" > $D/cfg/TTMLM
+echo "ccm=0 entt=1 txew=15" > $D/cfg/TTMLM	# Tx enable window 16 NTU
 
 trig 00 "tm=100 type=time_base"
 trig 01 "tm=200 type=tx_arbitration mnr=1"
 trig 02 "tm=300 type=time_base"
 trig 03 "tm=999 type=tx_ref"
-trig 04 "tm=1100 type=watch"
+trig 04 "tm=1400 type=watch"	# room for a delayed reference message
 
 txbuf 01 "200#1122334455667788 add"
 
@@ -36,7 +44,7 @@ show
 cat $D/txbuf/01
 
 # optional event traffic from FDCAN2 during the recording:
-# CANGEN="-g 0.5 -I 150 -L 8 -D i" ./tt-04-arbitration.sh
+# CANGEN="-g 5 -I 150 -L 8 -D i" ./tt-04-arbitration.sh
 if [ -n "$CANGEN" ] && [ -n "$C" ]; then
 	cangen "$C" $CANGEN &
 	CGPID=$!

@@ -323,6 +323,18 @@ between triggers.
 The trigger memory may only be written in INIT state: the schedule is
 static during operation.
 
+**Watch_Trigger margin with event-driven nodes on the bus:** a node
+without TT schedule (e.g. an M_CAN or a PC adapter) may occupy the bus at
+the time mark of the Tx_Ref_Trigger. The reference message then starts
+after this frame (it wins the next arbitration with its high priority
+ID), delayed by up to one frame length. If the Watch_Trigger is closer
+to the Tx_Ref_Trigger than this delay, the reference message is
+considered missing: Watch_Trigger reached, error level S3, all TT
+communication stopped (found in the test with 101 NTU margin and
+`cangen` traffic). In a pure TTCAN network this cannot happen, because
+event traffic is restricted to arbitrating windows that end before the
+reference message.
+
 **Found on the STM32MP15 (M_TTCAN 3.2.1): no Tx_Ref_Trigger directly
 after a Tx_Trigger.** When a Tx_Trigger becomes active, the FSE switches
 to the next trigger. If this is the Tx_Ref_Trigger, the reference message

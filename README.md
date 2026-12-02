@@ -246,6 +246,27 @@ one update from `AABBCCDDEEFF0011` to `1122334455667788`:
 | reference message period | 2000 us: 1537, 2001 us: 497 (mean 2000.24 us) |
 | end of reference message → end of frame `200` | `1122334455667788`: 516 us (746), 517 us (102); `AABBCCDDEEFF0011`: 518 us (1042), 519 us (144). The 2 us difference is one stuff bit, the jitter of the Tx_Trigger relative to the reference message is within the 1 us timestamp resolution |
 
+### Level 1 time master, arbitrating window with event traffic (first attempt)
+
+`scripts/tt-04-arbitration.sh` (first version: Tx_Trigger_Arbitration at
+200, Watch_Trigger at 1100, TXEW = 0) with event traffic from FDCAN2,
+`cangen -g 0.5 -L 8` with ID 0x150 and 0x300:
+
+| Check | Result |
+| ----- | ------ |
+| recorded frames | only the `cangen` frames, no reference messages, no frame `200` (1 resp. 2 transmissions) |
+| TTOST | `el=S3 ms=master_off sys=out_of_sync` |
+| TT interrupts | WT (Watch_Trigger reached) and ELC (error level changed) right after the start of the event traffic |
+
+The event traffic does not know the schedule. A frame on the bus at the
+time mark of the Tx_Ref_Trigger delays the reference message by up to
+one frame (8 byte classic frame: up to ~135 NTU at NTU = bit time). The
+Watch_Trigger only 101 NTU after the Tx_Ref_Trigger is reached, the
+M_TTCAN detects a missing reference message (severe error S3) and stops
+all TT communication until the next start. The script now uses a
+Watch_Trigger at 1400, TXEW = 15 (Tx enable window 16 NTU, maximum) and
+less event traffic (`-g 5`) in the examples.
+
 Repeated with `scripts/tt-01-ref.sh` (PEAK adapter on the DK1, 5000
 frames): period 2000 us: 4401, 2001 us: 598 (mean 2000.12 us), TTOST
 `el=S0 ms=current_master sys=in_schedule`, no TT errors. The later
