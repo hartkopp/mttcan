@@ -573,6 +573,20 @@ software time master. In both runs (Disc_Bit = 1: GTD, consistent
 Master_Ref_Mark: GTE) the Watch_Trigger was reached a few ms after the
 drift compensation was suspended (QCS = 0). Next: `LDSDL=7` (SDL 3.1 %).
 
+With `LDSDL=7` (SDL 4096 = 3.1 %):
+
+| Check | Result |
+| ----- | ------ |
+| TTOST while the BCM runs | `el=S0 ms=slave sys=in_schedule qcs=1`, SBC = SMC, GTW (global time wrap) every 64 reference messages |
+| frames per basic cycle | 2434 of 2434 reference messages followed by exactly one `200`, Tx event counter 2991 |
+| end of `100` → end of `200` | 454-463 us (Level 1: 516-519 us): the Level 2 reference message has 4 data bytes instead of 1 (the end of the reference message is later), the changing Master_Ref_Mark changes the number of stuff bits |
+| period of the CAN_BCM reference message | mean 2047.97 us, min 1858 us, max 2232 us, 77 of 2433 outside +-20 us |
+| after the BCM stopped | GTE, ELC, WT: S3 |
+
+The Level 2 time slave works with the CAN_BCM time master when the
+Master_Ref_Mark is consistent and the synchronization deviation limit
+is set to the maximum. `tt-12-gap.sh` uses this setup now.
+
 ## Test results after step 8 (event-driven mode)
 
 Regression test of the event-driven mode after the removal of the sysfs
