@@ -35,7 +35,9 @@ COM / AUTOSAR COM, CANopen SYNC). In Linux this is the domain of the
 `CAN_BCM`. The experience from this project should help to improve the
 `CAN_BCM`. Two ideas are a fixed-rate (phase stable) timer mode and a
 `TX_SYNC` operation that synchronises cyclic transmissions to a received
-reference message. TT hardware could then be an optional backend for
+reference message. The first one is in the patch series now
+(`can: bcm: avoid the drift of the cyclic transmission period`, see
+[Level 1 time slave](#level-1-time-slave)). TT hardware could then be an optional backend for
 better timing precision, while the API stays hardware independent.
 
 ## Approach
@@ -55,10 +57,10 @@ commits on top of an unmodified import of the NVIDIA sources.
 | 4 | STM32MP15 integration: compatible `st,stm32mp15-mttcan`, resources by name, clocks `hclk`/`cclk`, shared `FDCAN_R` reset, optional Tegra glue registers, shared message RAM, DT for FDCAN1 on the DK1; fix of the probe error handling | done (not tested on hardware yet) |
 | 5 | Event-driven (non-TT) test: `mttcan` on FDCAN1 against mainline `m_can` on FDCAN2 (see [Test results](#test-results-step-5)) | done |
 | 6 | Remove the NVIDIA HAL (see [Driver structure](#driver-structure-after-step-6) and [API_NV.md](API_NV.md), H - N): Tegra support removed, flat source directory, `can_rx_offload` instead of the HAL message lists, CAN core state handling and bus-off restart, bit timing constants of `m_can`, TT interrupts on interrupt line 1, HAL controller struct merged into `mttcan_priv` | done, tested (see [Test results after step 6](#test-results-after-step-6)) |
-| 7 | NVIDIA sysfs interface: removed instead of fixed, operating mode and message RAM layout at runtime instead of device tree properties (reasons: see the end of [API_NV.md](API_NV.md)) | done (not tested on hardware yet) |
-| 8 | New debugfs interface for diagnosis and full TT control (see [API.md](API.md)) | done (not tested on hardware yet) |
-| 9 | Test scripts/programs for the TT features (see [scripts/](scripts/README.md)) | in progress |
-| 10 | Try out the TTCAN features: Level 1, Level 0/2 (global time), gaps, clock synchronisation | in progress: Level 1 time master with reference message and exclusive time window ok (see [TTCAN test results](#ttcan-test-results)) |
+| 7 | NVIDIA sysfs interface: removed instead of fixed, operating mode and message RAM layout at runtime instead of device tree properties (reasons: see the end of [API_NV.md](API_NV.md)) | done, tested (see [Test results after step 8](#test-results-after-step-8-event-driven-mode)) |
+| 8 | New debugfs interface for diagnosis and full TT control (see [API.md](API.md)) | done, tested with all TT tests |
+| 9 | Test scripts/programs for the TT features (see [scripts/](scripts/README.md)) | done for phase 1 (`tt-01` .. `tt-14`, CAN_BCM time master `tools/bcm.py`) |
+| 10 | Try out the TTCAN features: Level 1, Level 0/2 (global time), gaps, clock synchronisation | phase 1 done: Level 1 time master and time slave, exclusive and arbitrating windows, Rx_Trigger/MSC, matrix cycle, Level 2 time slave, gaps, failover of potential time masters (see [TTCAN test results](#ttcan-test-results) and [TTCAN function tests](#ttcan-function-tests-with-a-can_bcm-time-master)); open: two real TTCAN nodes (phase 2), TT errors as error frames |
 
 The working driver from step 5 is the reference for the larger rework in
 step 6.
@@ -71,13 +73,15 @@ up in phases:
 
 | Phase | Setup | Covered |
 | ----- | ----- | ------- |
-| 1 | DK1: FDCAN1 (`mttcan`) + FDCAN2 (mainline `m_can`); host with PCAN-USB Pro FD (2 channels) | event-driven mode, Level 1 time master, exclusive and arbitrating windows, `Rx_Trigger`/MSC, error cases, FDCAN1 as time slave of a time master emulated in software |
+| 1 | DK1: FDCAN1 (`mttcan`) + FDCAN2 (mainline `m_can`) + PCAN-USB Pro FD (2 channels) on the DK1 | event-driven mode, Level 1 time master, exclusive and arbitrating windows, `Rx_Trigger`/MSC, error cases, FDCAN1 as time slave of a time master emulated in software |
 | 2 | additionally a second DK1 | time master / time slave between two real TTCAN nodes, master failover to potential time masters, Level 2 clock calibration between two independent oscillators |
 | 3 | optional further nodes (see below) | e.g. `CAN_BCM` soft-TT nodes in comparison with hardware TT |
 
 Phase 1 covers most scenarios. Missing are only the tests which need two
 TT controllers working together. A Level 2 clock calibration against a
-software master with jitter is of limited value.
+software master with jitter is of limited value: the Level 2 time slave
+works with the CAN_BCM time master only with the maximum synchronization
+deviation limit (LDSDL = 7).
 
 Nodes:
 
@@ -88,7 +92,8 @@ Nodes:
   * FDCAN2 with mainline `m_can`: observer or event-driven traffic
     generator on the same bus. Mainline `m_can` provides no hardware
     timestamps.
-* **PCAN-USB Pro FD** (2 channels) on a host:
+* **PCAN-USB Pro FD** (2 channels), connected to the DK1 (first used on
+  a host):
   * neutral observer with hardware timestamps (check with
     `ethtool -T canX`), so the USB latency does not matter
   * traffic generator / disturber for arbitrating windows (`cangen`)
@@ -110,21 +115,16 @@ Software: Debian trixie with a mainline kernel as described in
 
 ### Planned test scenarios
 
-1. Level 1 time master with the reference message only (no Tx buffer
-   needed): period and jitter of the reference message.
-2. Exclusive time windows (`Tx_Trigger_Single`, `Tx_Trigger_Continuous`)
-   including payload updates according to the manual (chapter 4.7.3).
-3. Arbitrating and merged arbitrating windows with event-driven traffic
-   from FDCAN2.
-4. `Rx_Trigger` and the message status count (MSC).
-5. Time master / time slave between the two boards, master failover with
-   potential time masters.
-6. Level 2: global time, clock calibration (TUR), external clock
-   synchronisation.
-7. Error handling: configuration errors, watch triggers, missing reference
-   messages, bus-off in TT mode.
-8. For comparison: a time master emulated in software (e.g. `CAN_BCM`)
-   with the M_TTCAN as time slave.
+| # | Scenario | Status |
+| - | -------- | ------ |
+| 1 | Level 1 time master with the reference message only (no Tx buffer needed): period and jitter of the reference message | done (`tt-01`, `tt-06`, `tt-07`) |
+| 2 | Exclusive time windows (`Tx_Trigger_Single`, `Tx_Trigger_Continuous`) including payload updates according to the manual (chapter 4.7.3) | done (`tt-02`, `tt-03`) |
+| 3 | Arbitrating and merged arbitrating windows with event-driven traffic from FDCAN2 | arbitrating windows done (`tt-04`), merged windows and a real arbitration need two TT nodes |
+| 4 | `Rx_Trigger` and the message status count (MSC) | done (`tt-05`) |
+| 5 | Time master / time slave between the two boards, master failover with potential time masters | done with a CAN_BCM time master (`tt-10`, `tt-11`, `tt-13`), two boards open |
+| 6 | Level 2: global time, clock calibration (TUR), external clock synchronisation | Level 2 time slave and gaps done (`tt-12`, `tt-14`), clock calibration and external synchronisation open |
+| 7 | Error handling: configuration errors, watch triggers, missing reference messages, bus-off in TT mode | watch triggers, missing reference messages, Tx_Underflow, S1/S3 seen in the tests; configuration errors and bus-off in TT mode open |
+| 8 | For comparison: a time master emulated in software (e.g. `CAN_BCM`) with the M_TTCAN as time slave | done (`tt-10` .. `tt-14`), CAN_BCM period drift fixed |
 
 ## Repository content
 
@@ -133,7 +133,7 @@ Software: Debian trixie with a mainline kernel as described in
 | `nvidia-oot/` | Original NVIDIA sources from Jetson Linux r39.2 (`public_sources.tbz2`): driver and Tegra264 DT binding |
 | `doc/mttcan_users_manual_v330-2.pdf` | Bosch M_TTCAN user's manual, revision 3.3.0 |
 | `doc/rm0436-stm32mp157-advanced-armbased-32bit-mpus-stmicroelectronics.pdf` | STMicroelectronics RM0436 Rev 7, STM32MP157 reference manual (FDCAN: chapter 59, TTCAN integration: Table 444/446, FDCAN_TTTS) |
-| `patches/` | The patch series for the Linux kernel (driver patches only) |
+| `patches/` | The patch series for the Linux kernel (driver, DK1 device tree, `can-rx-offload` and `CAN_BCM` fixes) |
 | [scripts/](scripts/README.md) | Test scripts for the DK1 (TT configurations via debugfs, recording with the PEAK adapter) and evaluation tools |
 | [TTCAN.md](TTCAN.md) | TTCAN use cases and what the M_TTCAN controller can generate and process |
 | [API.md](API.md) | The debugfs interface of this project |
@@ -764,7 +764,8 @@ Notes:
   [hartkopp/linux](https://github.com/hartkopp/linux/tree/dk1-mttcan).
   It sits on top of `dk1-can`, which holds the two STM32MP157A-DK1 device
   tree patches.
-* `patches/` contains the mttcan series only. The driver patches can be
+* `patches/` contains the mttcan series (including the `can-rx-offload`
+  fix 0019 and the `CAN_BCM` period drift fix 0025). The driver patches can be
   applied with `git am` to a plain 7.4-rc5 tree. The device tree patch for
   the DK1 (`ARM: dts: stm32: stm32mp157a-dk1: use mttcan driver for
   FDCAN1`) needs the DK1 device tree patches from the
@@ -794,8 +795,11 @@ After the probe FDCAN1 runs in event-driven mode. The time-triggered
 modes are selected via debugfs while the interface is down (see
 [API.md](API.md)), no device tree change is needed.
 
-**Note:** the driver builds for ARM32 without warnings (`W=1`). Steps 7
-and 8 have not been tested on the hardware yet.
+**Note:** the driver builds for ARM32 without warnings (`W=1`). With a
+serial console set the console log level low (e.g. `dmesg -n 1` or
+`kernel.printk = 4 4 1 7`): synchronous console output blocks the CPU for
+milliseconds and disturbs the timing of the tests (see
+[failover](#potential-time-master-failover-between-can_bcm-and-m_ttcan)).
 
 ## License
 

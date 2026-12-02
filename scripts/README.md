@@ -15,7 +15,10 @@ cd mttcan/scripts
 ```
 
 Update: `git pull` in the clone. The scripts need root access (debugfs,
-`ip link`) and a current can-utils (`candump -H -T -f`). They find the
+`ip link`), a current can-utils (`candump -H -T -f`) and `python3` for
+the CAN_BCM time master (`apt install --no-install-recommends python3`).
+With a serial console set a low console log level first (`dmesg -n 1`):
+kernel messages on the console delay the timers by milliseconds. They find the
 interface names themselves (platform devices `4400e000.can` and
 `4400f000.can`, driver `peak_usb`).
 
