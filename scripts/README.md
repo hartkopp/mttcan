@@ -31,7 +31,7 @@ and records the bus traffic (see below).
 | `tt-02-tx-window.sh [single]` | additionally `200` from Tx buffer 1 at 200 (exclusive window, continuous or single) |
 | `tt-03-two-tx.sh` | `200` at 200 and `201` at 400 (two consecutive exclusive windows) |
 | `tt-04-arbitration.sh` | `200` in an arbitrating window at 200, add request every `ADDGAP` s (default 0.01), optional event traffic from FDCAN2 during the recording: `CANGEN="-g 5 -I 150 -L 8 -D i" ./tt-04-arbitration.sh` |
-| `tt-05-rx-trigger.sh` | Rx_Trigger at 950 for filter element 0 (ID 0x300), FDCAN2 sends 0x300 every 1.5 ms for `SENDFRAMES` frames (default 1000) and stops: MSC from the message RAM logged every 0.2 s (`msc.log`), expected: MSC 0 while 0x300 is received, then rising to 7 (Scheduling_Error_1, S1) |
+| `tt-05-rx-trigger.sh` | Rx_Trigger at 950 for filter element 0 (ID 0x300), FDCAN2 sends 0x300 every 1.5 ms for `SENDFRAMES` frames (default 1000) and stops: MSC from the message RAM logged every 0.2 s (`msc.log`), expected: MSC 0 while 0x300 is received, then rising to 7 (Scheduling_Error_1, S1); `SENDFRAMES=0`: no 0x300, S1 from the start |
 | `tt-06-long-cycle.sh [tm ...]` | reference message only with Tx_Ref_Trigger at `tm` (default: one run each for 999, 9999 and 49999, i.e. 2 ms, 20 ms, 100 ms at 500 kbit/s), `FRAMES` for ~`DURATION` s per run (default 60): is the deviation of the period constant or proportional to the cycle length? |
 
 Environment variables:

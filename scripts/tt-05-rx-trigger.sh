@@ -11,6 +11,7 @@
 # schedule, gap 1.5 ms: at least one frame per 2 ms basic cycle) for
 # SENDFRAMES frames (default 1000, ~2 s), then stops. The MSC (from the
 # message RAM) is logged every 0.2 s into msc.log of the result.
+# SENDFRAMES=0: no 0x300 at all (MSC 7 and S1 right from the start).
 
 . "$(dirname "$0")/common.sh"
 
@@ -44,8 +45,10 @@ MSCLOG=/tmp/msc.log
 done ) > $MSCLOG &
 PIDS=$!
 
-[ -n "$C" ] && cangen "$C" -g 1.5 -I 300 -L 8 -D i -p 100 -n "$SENDFRAMES" &
-PIDS="$PIDS $!"
+if [ -n "$C" ] && [ "$SENDFRAMES" -gt 0 ]; then
+	cangen "$C" -g 1.5 -I 300 -L 8 -D i -p 100 -n "$SENDFRAMES" &
+	PIDS="$PIDS $!"
+fi
 trap 'kill $PIDS 2>/dev/null' EXIT
 
 EXTRA=$MSCLOG record tt-05-rx-trigger
