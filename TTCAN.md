@@ -398,14 +398,14 @@ the Tx section to dedicated Tx buffers:
              | Rx FIFO 0, 0..64   |  received frames    received frames         received frames
  RXF1C.F1SA  | Rx FIFO 1, 0..64   |  (incl. reference   (incl. reference        (incl. reference
  RXBC.RBSA   | Rx buffers, 0..64  |  messages if they   messages)               messages)
-             |   2..18 words each |  pass the filters)
+             |   4..18 words each |  pass the filters)
  TXEFC.EFSA  +--------------------+
              | Tx event FIFO      |  Tx events          Tx events               Tx events
              |   0..32 x 2 words  |
  TXBC.TBSA   +--------------------+
              | Tx buffers         |  dedicated buffers  dedicated buffers       dedicated buffer 0:
              |   0..32            |  + Tx FIFO or       only (no FIFO/queue),   reference message,
-             |   2..18 words each |  Tx queue           referenced by the       + FIFO/queue
+             |   4..18 words each |  Tx queue           referenced by the       + FIFO/queue
              |                    |                     Tx_Triggers (MNR 0..31) for other frames
  TTTMC.TMSA  +--------------------+
              | trigger memory     |  unused             the TT schedule         unused
