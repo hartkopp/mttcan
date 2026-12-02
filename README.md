@@ -228,6 +228,16 @@ after each Tx_Trigger is required (see [TTCAN.md](TTCAN.md), section 6).
 
 The PEAK hardware timestamps are taken at the end of the frame.
 
+Payload update while running (`echo "200#... add" > txbuf/01`: cancel,
+wait for TXBCF, write, add request), measured over 4069 basic cycles with
+one update from `AABBCCDDEEFF0011` to `1122334455667788`:
+
+| Check | Result |
+| ----- | ------ |
+| frames | 2035 reference messages, 2034 frames `200`: no basic cycle without frame `200`, the update is seamless |
+| reference message period | 2000 us: 1537, 2001 us: 497 (mean 2000.24 us) |
+| end of reference message → end of frame `200` | `1122334455667788`: 516 us (746), 517 us (102); `AABBCCDDEEFF0011`: 518 us (1042), 519 us (144). The 2 us difference is one stuff bit, the jitter of the Tx_Trigger relative to the reference message is within the 1 us timestamp resolution |
+
 Open: the manual gives Tx_Ref_Trigger time mark + 1 NTU + 1 bit time
 (2002 us) as length of the basic cycle, the mean is 2001.12 us. A test
 with a long basic cycle (e.g. 100 ms) will show whether this is a constant
