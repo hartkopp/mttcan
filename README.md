@@ -55,8 +55,8 @@ commits on top of an unmodified import of the NVIDIA sources.
 | 4 | STM32MP15 integration: compatible `st,stm32mp15-mttcan`, resources by name, clocks `hclk`/`cclk`, shared `FDCAN_R` reset, optional Tegra glue registers, shared message RAM, DT for FDCAN1 on the DK1; fix of the probe error handling | done (not tested on hardware yet) |
 | 5 | Event-driven (non-TT) test: `mttcan` on FDCAN1 against mainline `m_can` on FDCAN2 (see [Test results](#test-results-step-5)) | done |
 | 6 | Remove the NVIDIA HAL (see [Driver structure](#driver-structure-after-step-6) and [API_NV.md](API_NV.md), H - N): Tegra support removed, flat source directory, `can_rx_offload` instead of the HAL message lists, CAN core state handling and bus-off restart, bit timing constants of `m_can`, TT interrupts on interrupt line 1, HAL controller struct merged into `mttcan_priv` | done, tested (see [Test results after step 6](#test-results-after-step-6)) |
-| 7 | Fix the NVIDIA sysfs interface (see [API_NV.md](API_NV.md)) | open |
-| 8 | New debugfs interface for diagnosis and full TT control (see [API.md](API.md)) | open |
+| 7 | NVIDIA sysfs interface: removed instead of fixed, operating mode and message RAM layout at runtime instead of device tree properties (reasons: see the end of [API_NV.md](API_NV.md)) | done (not tested on hardware yet) |
+| 8 | New debugfs interface for diagnosis and full TT control (see [API.md](API.md)) | done (not tested on hardware yet) |
 | 9 | Test scripts/programs for the TT features | open |
 | 10 | Try out the TTCAN features: Level 1, Level 0/2 (global time), gaps, clock synchronisation | open |
 
@@ -135,25 +135,42 @@ Software: Debian trixie with a mainline kernel as described in
 | `doc/rm0436-stm32mp157-advanced-armbased-32bit-mpus-stmicroelectronics.pdf` | STMicroelectronics RM0436 Rev 7, STM32MP157 reference manual (FDCAN: chapter 59, TTCAN integration: Table 444/446, FDCAN_TTTS) |
 | `patches/` | The patch series for the Linux kernel (driver patches only) |
 | [TTCAN.md](TTCAN.md) | TTCAN use cases and what the M_TTCAN controller can generate and process |
-| [API.md](API.md) | The new debugfs/sysfs interface of this project |
-| [API_NV.md](API_NV.md) | The NVIDIA sysfs interface and the fixes |
+| [API.md](API.md) | The debugfs interface of this project |
+| [API_NV.md](API_NV.md) | The NVIDIA sysfs/device tree interface, its problems and why it was removed |
 
-## Driver structure (after step 6)
+## Driver structure (after step 8)
 
 ```
 drivers/net/can/mttcan/
   mttcan.h        driver data (struct mttcan_priv), constants, prototypes
   mttcan_regs.h   M_TTCAN register definitions
   mttcan_core.c   probe/remove, netdev ops, IRQ handlers, RX/Tx paths,
-                  CAN state handling, bit timing, HW timestamps
+                  CAN state handling, bit timing, HW timestamps,
+                  configuration at start
+  mttcan_debugfs.c debugfs interface (see API.md)
   mttcan_hw.c     controller configuration (CCCR, bit timing, Tx/Rx
                   buffers, filters, timestamp counter)
   mttcan_intr.c   interrupt register access
-  mttcan_mram.c   message RAM layout and access (Rx/Tx elements,
-                  filters, trigger memory)
-  mttcan_tt.c     TT configuration (TTRMC, TTOCF, TTMLM, TURCF, TTTMC)
-  mttcan_sysfs.c  NVIDIA sysfs interface (see API_NV.md)
+  mttcan_mram.c   message RAM layout per operating mode and access
+                  (Rx/Tx elements, filters, trigger memory)
+  mttcan_tt.c     TT configuration (TTTMC, TTRMC, TTOCF, TTMLM, TURCF,
+                  FDCAN_TTTS, Tx buffers)
 ```
+
+Configuration:
+
+* The device tree only describes the hardware (compatible, registers,
+  message RAM region, clocks, interrupts, reset).
+* The driver keeps the complete configuration (operating mode,
+  configuration registers, filters, trigger memory, Tx buffer contents)
+  and writes it to the controller at every start of the interface
+  (`ip link set up`, bus-off restart, resume). It is set via debugfs
+  while the interface is down (see [API.md](API.md)).
+* The message RAM layout is fixed per operating mode: Tx FIFO in
+  event-driven mode, 32 dedicated Tx buffers and 64 trigger elements in
+  the time-triggered modes.
+* In the time-triggered modes frames from sockets are dropped, the frames
+  are sent from the Tx buffers written via debugfs (`txbuf/NN`).
 
 Interrupt handling:
 
@@ -164,7 +181,8 @@ Interrupt handling:
   completion uses the Tx event FIFO (message marker = Tx buffer index, Tx
   timestamp for the order of the echo skb).
 * `int1`: TT interrupts in time-triggered mode (`TTILS`), counted per
-  source in `tt_irq_count[]`, only TT errors are printed.
+  source in `tt_irq_count[]` (debugfs `ttir_count`), only TT errors are
+  printed.
 * CAN state changes with `can_change_state()`, bus-off and restart with
   `can_bus_off()` and the CAN core restart (`restart-ms`).
 
@@ -268,12 +286,12 @@ the probe order of the two modules. Use e.g. `ip -d link show` or
 `/sys/class/net/canX/device` (`4400e000.can` = FDCAN1, `4400f000.can` =
 FDCAN2) to identify them.
 
-FDCAN1 is configured for event-driven operation (Tx FIFO). For
-time-triggered operation add `tt-param = <1 0>;` and change `tx-config`
-to dedicated Tx buffers (`<16 0 0 64>`) in the device tree.
+After the probe FDCAN1 runs in event-driven mode. The time-triggered
+modes are selected via debugfs while the interface is down (see
+[API.md](API.md)), no device tree change is needed.
 
-**Note:** the driver builds for ARM32 without warnings (`W=1`). The rework
-of step 6 has not been tested on the hardware yet.
+**Note:** the driver builds for ARM32 without warnings (`W=1`). Steps 7
+and 8 have not been tested on the hardware yet.
 
 ## License
 
