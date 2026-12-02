@@ -53,8 +53,8 @@ commits on top of an unmodified import of the NVIDIA sources.
 | 2 | Kconfig/Kbuild integration (`CONFIG_CAN_MTTCAN`) | done |
 | 3 | Port to mainline 7.4 and ARM32: remove the NVIDIA/Tegra dependencies (conftest, `nvpps`, Tegra headers), resolve the `NV_*` conftest switches to the current kernel API, ARM32 fixes (`spec_bar()`, arm64 counter access, 64 bit divisions, format strings) | done |
 | 4 | STM32MP15 integration: compatible `st,stm32mp15-mttcan`, resources by name, clocks `hclk`/`cclk`, shared `FDCAN_R` reset, optional Tegra glue registers, shared message RAM, DT for FDCAN1 on the DK1; fix of the probe error handling | done (not tested on hardware yet) |
-| 5 | Event-driven (non-TT) test: `mttcan` on FDCAN1 against mainline `m_can` on FDCAN2 (see [Test results](#test-results-step-5)) | done (bus-off restart fix to be re-tested) |
-| 6 | Remove the NVIDIA HAL (see [Driver structure](#driver-structure-after-step-6) and [API_NV.md](API_NV.md), H - N): Tegra support removed, flat source directory, `can_rx_offload` instead of the HAL message lists, CAN core state handling and bus-off restart, bit timing constants of `m_can`, TT interrupts on interrupt line 1, HAL controller struct merged into `mttcan_priv` | done (not tested on hardware yet) |
+| 5 | Event-driven (non-TT) test: `mttcan` on FDCAN1 against mainline `m_can` on FDCAN2 (see [Test results](#test-results-step-5)) | done |
+| 6 | Remove the NVIDIA HAL (see [Driver structure](#driver-structure-after-step-6) and [API_NV.md](API_NV.md), H - N): Tegra support removed, flat source directory, `can_rx_offload` instead of the HAL message lists, CAN core state handling and bus-off restart, bit timing constants of `m_can`, TT interrupts on interrupt line 1, HAL controller struct merged into `mttcan_priv` | done, tested (see [Test results after step 6](#test-results-after-step-6)) |
 | 7 | Fix the NVIDIA sysfs interface (see [API_NV.md](API_NV.md)) | open |
 | 8 | New debugfs interface for diagnosis and full TT control (see [API.md](API.md)) | open |
 | 9 | Test scripts/programs for the TT features | open |
@@ -166,11 +166,44 @@ Interrupt handling:
 * CAN state changes with `can_change_state()`, bus-off and restart with
   `can_bus_off()` and the CAN core restart (`restart-ms`).
 
+## Test results after step 6
+
+Same setup as below (step 5), driver after the rework of step 6
+including `can: mttcan: fix double counting of received frames` and
+`can: rx-offload: do not count echo frames as received frames`.
+
+| Test | Result |
+| ---- | ------ |
+| statistics: 300 frames in each direction between `can0` and `can1` | ok: RX/TX packets and bytes identical, no double counting, echo frames not counted as RX |
+| `canfdtest` classic CAN, 1000 frames, both directions | ok (no "RX before TX!", echo order via the Tx event FIFO correct) |
+| registers after the tests (TXFQS, TXEFS, TXBRP) | Tx FIFO and Tx event FIFO empty, no pending requests |
+| no ACK (`can1` alone on the bus) | ok: error frames tx-error-warning (TEC 96), tx-error-passive (TEC 128) |
+| recovery from error passive | ok: error frames tx-error-warning (TEC 127) and back-to-error-active (TEC 95), now reported via `can_change_state()` incl. `CAN_ERR_CNT` |
+| bus-off: `can0` and `can1` sending the same ID with different data | ok: `can1` bus-off (error frame `bus-off`), restart of the CAN core after `restart-ms` (error frame `restarted-after-bus-off`), the 16 pending frames counted as TX dropped, no `echo_skb occupied` BUG, `can1` error active afterwards |
+
+Notes:
+
+* `candump -e` only formats error frames, they are received with an
+  error mask in the filter only, e.g. `candump -e any,0~0,#FFFFFFFF`.
+* can-utils versions without `CAN_ERR_CNT` support print "Error class
+  0x204 is invalid" for state change error frames with error counters.
+* The error counters are not reset by `ip link set down/up` (CCCR.INIT
+  and CCE do not change them). As `mttcan` keeps the shared `FDCAN_R`
+  reset deasserted, also the `m_can` controller FDCAN2 is not reset on
+  `down`. Before error tests all nodes should be error active (e.g. after
+  some hundred successfully transmitted frames).
+* Bus-off with other nodes at a wrong bitrate is not reliable: the
+  receivers become error passive (REC) first and stop destroying the
+  frames, then the transmitter only sees ACK errors and stays error
+  passive (ISO 11898-1). Two transmitters with the same CAN ID and
+  different data are a reliable way to get the transmitter with the
+  first recessive data bit into bus-off.
+* Not repeated after step 6: `canfdtest -d -b` (CAN FD) and the full bus
+  load test with the final statistics fixes.
+
 ## Test results (step 5)
 
-**Note:** the tests below were done before the rework of step 6. They
-have to be repeated with the reworked driver (rx-offload, Tx event FIFO,
-CAN core state handling and restart).
+These tests were done before the rework of step 6.
 
 
 STM32MP157A-DK1, Linux 7.4-rc5, FDCAN1 with `mttcan` (`can1`), FDCAN2 with
