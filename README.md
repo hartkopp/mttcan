@@ -594,6 +594,32 @@ The Level 2 time slave works with the CAN_BCM time master when the
 Master_Ref_Mark is consistent and the synchronization deviation limit
 is set to the maximum. `tt-12-gap.sh` uses this setup now.
 
+### Level 2 time slave with gaps (event-synchronized operation)
+
+`scripts/tt-12-gap.sh`: Level 2 time slave, TTOCF.GEN = 1, LDSDL = 7.
+CAN_BCM sends a sequence of 16 reference messages every 8.192 ms
+(4096 NTU) with consistent Master_Ref_Mark (+4096 per frame). The slave
+sends `200` at 200, Watch_Trigger at 1900 (3.8 ms), Watch_Trigger_Gap at
+0xff00 (130.5 ms).
+
+| Check | `GAP=1`: Next_is_Gap set | `GAP=0`: Next_is_Gap not set |
+| ----- | ------------------------ | ---------------------------- |
+| TTOST while the BCM runs | `el=S0 ms=slave sys=in_gap qcs=1 wfe=1` | `el=S3 ms=master_off sys=out_of_sync` (WT after the first basic cycle) |
+| TT interrupts | SBC = SMC = SOG = 745: a gap after every basic cycle | SMC 1, ELC, WT |
+| frames per basic cycle | 608 of 608 reference messages `100#80...` followed by exactly one `200` | no `200` (Tx event counter 0) |
+| period of the reference message | 8191.8 us (one basic cycle with `200`, then ~7.5 ms gap) | 8191.9 us |
+| after the BCM stopped | Watch_Trigger_Gap: GTE, ELC, WT, S3 | - |
+
+* With Next_is_Gap the slave runs one basic cycle per reference message
+  and then waits in the gap (TTOST.SYS = In_Gap, TTIR.SOG) for the next
+  reference message: the Watch_Trigger at 3.8 ms is ignored, only the
+  Watch_Trigger_Gap at 130.5 ms checks for a missing reference message.
+  The basic cycles follow the time master (event-synchronized start).
+* Without Next_is_Gap the same reference message timing violates the
+  schedule (Watch_Trigger reached).
+* TTOST.GSI stays 0 in the time slave (manual 4.3: only set in time
+  masters).
+
 ## Test results after step 8 (event-driven mode)
 
 Regression test of the event-driven mode after the removal of the sysfs
