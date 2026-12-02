@@ -38,6 +38,7 @@ and records the bus traffic (see below).
 | `tt-11-matrix.sh` | **matrix cycle** of 4 basic cycles: CAN_BCM sends the sequence `100#00` .. `100#03` (Cycle_Count), the slave sends `200` every cycle, `201` in cycle 0, `202` in cycle 2, `203` in cycles 1 and 3 (cycle codes) |
 | `tt-12-gap.sh` | **Level 2 time slave with gaps** (TTOCF.GEN = 1): reference messages periodic (2 ms), with Next_is_Gap every 10 ms (CAN_BCM), then single ones at random times (`cansend`): each starts one basic cycle |
 | `tt-13-failover.sh` | **potential time master**: CAN_BCM as time master with priority 0 (`100`), the M_TTCAN as backup master with priority 1 (`101`): takes over when the BCM stops and returns to backup master when it runs again |
+| `tt-14-level2.sh` | **Level 2 time slave** (diagnosis for `tt-12`): `REF=mrm` (default) Disc_Bit 0 and consistent Master_Ref_Mark (CAN_BCM sequence of 64 frames every 2.048 ms), `REF=disc` Disc_Bit 1 and Master_Ref_Mark 0 every 2 ms; `GEN=1` event-synchronized operation |
 
 Environment variables:
 

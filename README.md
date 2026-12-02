@@ -537,6 +537,25 @@ cycle 2 (cc=6), `203` at 600 in cycles 1 and 3 (cc=3), TTMLM.ENTT = 8.
   preceding tt-10 run): `echo clear > txbuf/NN` did not reset the
   counter. Fixed in the driver (fixup for the debugfs patch).
 
+### Level 2 time slave with gaps (first attempt)
+
+`scripts/tt-12-gap.sh`: Level 2 time slave (TTOCF.OM = 2, GEN = 1),
+CAN_BCM reference messages `100#00.01.00.00` (Disc_Bit = 1,
+Master_Ref_Mark = 0) every 2 ms, later with Next_is_Gap.
+
+| Check | Result |
+| ----- | ------ |
+| first reference message | TTIR.GTD (global time discontinuity, Disc_Bit), TTOST `ms=slave sys=synchronizing` |
+| ~5 ms later | TTIR.WT and ELC: `el=S3 ms=master_off sys=out_of_sync`, CCCR.MON set: no frame `200` at all |
+| afterwards | GTD with every reference message (2340), SBC 2340, SMC 1, SOG (start of gap) with every reference message with Next_is_Gap, TTOST.WFE set: the reference messages are still evaluated in S3 |
+| QCS | 0 (drift compensation suspended, Disc_Bit) |
+
+The Watch_Trigger (1900, 3.8 ms) was reached after the first reference
+message although the next ones followed every 2 ms: probably the
+reference messages with Disc_Bit = 1 do not complete the
+synchronization. `scripts/tt-14-level2.sh` compares reference messages
+with a consistent Master_Ref_Mark (Disc_Bit = 0) and with Disc_Bit = 1.
+
 ## Test results after step 8 (event-driven mode)
 
 Regression test of the event-driven mode after the removal of the sysfs
