@@ -501,6 +501,15 @@ scripts load `can-raw` and `can-bcm` now at the start, and the
 Watch_Trigger of the slave tests is at 1900 (3.8 ms, tolerance 1.8 ms for
 the software time master).
 
+Repeated with these changes: 2491 of 2491 reference messages followed by
+exactly one `200` (end of `100` → end of `200`: 516-519 us as before),
+TTOST `el=S0 ms=slave sys=in_schedule`, SBC = SMC = 3037, Tx event
+counter of Tx buffer 1: 3036 (reset by `clear` now), WT and S3 only after
+the BCM stopped. Period of the CAN_BCM reference message: mean
+1999.997 us, 1990-2009 us: 2207 of 2491 (89 %), min 1792 us / max 2215 us
+(a delayed frame is followed by a shorter period: the next expiry stays
+on the time grid).
+
 ### Matrix cycle with 4 basic cycles (time slave)
 
 `scripts/tt-11-matrix.sh`: CAN_BCM sends the sequence `100#00`, `100#01`,
