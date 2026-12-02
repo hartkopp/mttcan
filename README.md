@@ -221,10 +221,17 @@ Additionally `200#1122334455667788` from Tx buffer 1 at cycle time 200
 | additionally `time_base` 300 **after** the Tx_Trigger | ok: `100` and `200` alternating, SOF to SOF 402 us, period 2000 us |
 
 Explanation: when the Tx_Trigger becomes active, the FSE switches to the
-next trigger, and the Tx handler loads the message of the next transmit
-trigger (here the Tx_Ref_Trigger) into its output buffer before the frame
-of the Tx_Trigger starts at the next sample point. A Time_Base_Trigger
-after each Tx_Trigger is required (see [TTCAN.md](TTCAN.md), section 6).
+next trigger. If this is the Tx_Ref_Trigger, the reference message is
+loaded into the output buffer before the frame of the Tx_Trigger starts
+at the next sample point. A Time_Base_Trigger between the last Tx_Trigger
+and the Tx_Ref_Trigger is required (see [TTCAN.md](TTCAN.md), section 6).
+
+Two consecutive Tx_Triggers (`200` from Tx buffer 1 at 200, `201` from
+Tx buffer 2 at 400, `time_base` at 500, `entt=2`) work without a trigger
+in between: 2427 basic cycles, every cycle `100`, `200`, `201`. End of
+the reference message to end of `201`: 930/931 us. End of `200`:
+alternating 516 and 518 us from cycle to cycle (1 bit, not explained
+yet). Period 2000 us: 1532, 2001 us: 896.
 
 The PEAK hardware timestamps are taken at the end of the frame.
 

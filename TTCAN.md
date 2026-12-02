@@ -323,23 +323,25 @@ between triggers.
 The trigger memory may only be written in INIT state: the schedule is
 static during operation.
 
-**Found on the STM32MP15 (M_TTCAN 3.2.1): no transmit trigger directly
+**Found on the STM32MP15 (M_TTCAN 3.2.1): no Tx_Ref_Trigger directly
 after a Tx_Trigger.** When a Tx_Trigger becomes active, the FSE switches
-to the next trigger and the Tx handler immediately loads the message of
-this next trigger into its output buffer, if it is a transmit trigger
-(including the Tx_Ref_Trigger). The frame of the active Tx_Trigger starts
-at the next sample point only and has been overwritten by then: the bus
-shows the message of the next trigger (e.g. the reference message), while
-the Tx event FIFO reports a successful transmission of the original Tx
-buffer. The distance between the time marks does not matter (799 NTU in
-the test). A trigger without bus action (Time_Base_Trigger) after each
-Tx_Trigger, outside of its Tx enable window, solves this:
+to the next trigger. If this is the Tx_Ref_Trigger, the reference message
+is loaded into the output buffer of the Tx handler before the frame of
+the active Tx_Trigger starts (at the next sample point): the bus shows a
+reference message at the time mark of the Tx_Trigger (which restarts the
+basic cycle), while the Tx event FIFO reports a successful transmission
+of the original Tx buffer. The distance between the time marks does not
+matter (799 NTU in the test). Two consecutive Tx_Triggers work correctly
+without a trigger in between. A Time_Base_Trigger between the last
+Tx_Trigger and the Tx_Ref_Trigger, outside of the Tx enable window,
+solves this:
 
 ```
  TM 100  Time_Base_Trigger
  TM 200  Tx_Trigger_Continuous (Tx buffer 1)
- TM 300  Time_Base_Trigger      <- required, otherwise the reference
-                                   message is sent at TM 200
+ TM 400  Tx_Trigger_Continuous (Tx buffer 2)   <- ok directly after a Tx_Trigger
+ TM 500  Time_Base_Trigger      <- required, otherwise the reference
+                                   message is sent at TM 400
  TM 999  Tx_Ref_Trigger
  TM 1100 Watch_Trigger
 ```

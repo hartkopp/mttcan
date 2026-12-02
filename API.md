@@ -335,13 +335,15 @@ frame: 516 us).
 
 * `entt` must match the number of Tx_Triggers in the matrix cycle (Tx
   underflow S1 / overflow S2 otherwise).
-* **A transmit trigger must not follow a Tx_Trigger directly** (see
+* **The Tx_Ref_Trigger must not follow a Tx_Trigger directly** (see
   [TTCAN.md](TTCAN.md), section 6): without the Time_Base_Trigger at 300
   the FSE switches to the Tx_Ref_Trigger when the Tx_Trigger at 200
-  becomes active, the Tx handler loads the reference message into the
-  output buffer before the frame of Tx buffer 1 starts, and the bus shows
-  a reference message at cycle time 200 (which restarts the basic cycle).
-  The Tx event FIFO reports a transmission of Tx buffer 1 nevertheless.
+  becomes active, the reference message is loaded into the output buffer
+  before the frame of Tx buffer 1 starts, and the bus shows a reference
+  message at cycle time 200 (which restarts the basic cycle). The Tx event
+  FIFO reports a transmission of Tx buffer 1 nevertheless. Consecutive
+  Tx_Triggers (e.g. Tx buffer 2 at 400 directly after Tx buffer 1 at 200)
+  work without a trigger in between.
 
 ## Open points
 
