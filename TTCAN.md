@@ -7,7 +7,8 @@ know what is possible, then decide what is worth an interface.
 
 Source: Bosch M_TTCAN user's manual, revision 3.3.0
 (`doc/mttcan_users_manual_v330-2.pdf`). Section numbers in brackets
-refer to this manual.
+refer to this manual. The STM32MP15 specific parts refer to RM0436 Rev 7
+(`doc/rm0436-stm32mp157-advanced-armbased-32bit-mpus-stmicroelectronics.pdf`).
 
 ## Contents
 
