@@ -330,11 +330,13 @@ Repeated with the corrected scripts (989 of 1000 frames 0x300 recorded,
 reference message while 0x300 was sent: 2000 us: 563, 2001 us: 264,
 delayed by a frame 0x300: 13. After `cangen` stopped (reference messages
 only): 2000 us: 1348, 2001 us: 185, 2002 us: 1351, 2003 us: 183 (mean
-~2001 us, as in the very first measurement). With only the time master
-on the bus the period settles to one of two patterns (2000/2001 us or
-2000/2002 us), probably depending on the phase between the NTU counter
-and the bit timing of the transmitter, which is not resynchronized by
-other nodes.
+2001.120 us in every window of 200 cycles, as in the very first
+measurement). The alternation 2000/2002 us starts about six basic cycles
+after the last 0x300, i.e. when MSC reaches 7 and the error level changes
+to S1. In S0 without Rx_Trigger the mean is 2000.12 us (see the long
+cycle test below): the basic cycle is exactly 1 us (24 CAN clocks, half
+an NTU) longer in this state. To be checked: with S1 from the start
+(no `cangen`), and whether the very first measurement was in S1 as well.
 
 Notes on the test setup:
 
@@ -352,14 +354,34 @@ Repeated with `scripts/tt-01-ref.sh` (PEAK adapter on the DK1, 5000
 frames): period 2000 us: 4401, 2001 us: 598 (mean 2000.12 us), TTOST
 `el=S0 ms=current_master sys=in_schedule`, no TT errors. The later
 measurements with Tx windows also gave 2000.24 us and 2000.37 us: the
-first measurement (2001.12 us, alternating 2000/2002 us) is the outlier.
-A basic cycle of 1000 NTU with a clock deviation of about 60-180 ppm
-between the DK1 and the PEAK adapter fits these values better.
+first measurement (2001.12 us, alternating 2000/2002 us) is the outlier
+(see the Rx_Trigger test above: S1).
 
-Open: the manual gives Tx_Ref_Trigger time mark + 1 NTU + 1 bit time
-(2002 us) as length of the basic cycle, the mean is 2001.12 us. A test
-with a long basic cycle (e.g. 100 ms) will show whether this is a constant
-offset or a clock deviation between the DK1 and the PEAK adapter.
+### Length of the basic cycle (long cycles)
+
+`scripts/tt-06-long-cycle.sh`: reference message only, Tx_Ref_Trigger at
+`tm`, Watch_Trigger at `tm` + 101, 500 kbit/s (1 NTU = 2 us), ~60 s per
+run. All runs `el=S0 ms=current_master sys=in_schedule`, SBC = SMC,
+CSM = 2, no TT errors.
+
+| `tm` | TTCSM | nominal (`tm` + 1 NTU) | period histogram | mean | deviation |
+| ---- | ----- | ---------------------- | ---------------- | ---- | --------- |
+| 999 | 1000 | 2000 us | 2000: 4400, 2001: 599 | 2000.120 us | +0.120 us |
+| 9999 | 10000 | 20000 us | 20000: 2778, 20001: 221 | 20000.074 us | +0.074 us |
+| 49999 | 50000 | 100000 us | 99999: 80, 100000: 519 | 99999.866 us | -0.134 us |
+
+* The basic cycle is `tm` + 1 NTU: the sync mark of the reference message
+  is at cycle time `tm` + 1 (TTCSM), the next basic cycle starts there.
+  The "+ 1 bit time" of the manual (2002 us expected) is not seen. The
+  NTU rate (TURCF NC/DC = 48 CAN clocks) is correct.
+* The deviation does not grow with the cycle length: there is no clock
+  deviation of 60-180 ppm. A fit of the three values gives a constant
+  +0.126 us per basic cycle (3 CAN clocks at 24 MHz, probably the
+  synchronization of the start of frame to the CAN clock) and -2.6 ppm
+  between the clocks of the DK1 and the PEAK adapter.
+* The histograms are the 1 us resolution of the PEAK timestamps: a real
+  period of 2000.12 us gives 2000 us in 88 % and 2001 us in 12 % of the
+  cycles.
 
 ## Test results after step 8 (event-driven mode)
 
