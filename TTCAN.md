@@ -533,19 +533,53 @@ The outputs can e.g. trigger sampling or actuation synchronized to the
 bus schedule, or be connected to `m_ttcan_evt`/`m_ttcan_swt` of another
 TTCAN node to couple two networks [4.2.1.1].
 
-**Open question for the STM32MP15**: whether and where these signals are
-connected (e.g. to timers or pins) has to be checked in the STM32MP15
-reference manual (RM0436). Without them the software alternatives
-remain: TTOCN.NIG/FGP for gaps, TTTMK/RTMI for time-triggered actions,
-the TT interrupts for synchronization of the application.
+### Integration in the STM32MP15
+
+[RM0436 Rev 7: 59.2 Table 444, Table 446, 59.6.18; 14 Table 97;
+63.9.15]
+
+On the STM32MP15 the TTCAN signals of FDCAN1 are **not connected to
+pins** but to other peripherals inside the SoC:
+
+| M_TTCAN signal | STM32MP15 connection | Possible use |
+| -------------- | -------------------- | ------------ |
+| `evt` (event trigger input) | EVT0 = TIM2_TRGO, EVT1 = TIM3_TRGO, **EVT2 = ETH1_PPS**, EVT3 = not connected | gap control, synchronization of the schedule phase to a timer or to the PTP second (pulse per second of the Ethernet PTP clock) |
+| `swt` (stop watch trigger input) | SWT0 = TIM2_TRGO, SWT1 = TIM3_TRGO, **SWT2 = ETH1_PPS**, SWT3 = not connected | capture cycle/local/global time at a timer event or at the PTP second |
+| `soc` (start of cycle pulse) | TIM5_ITR6 (internal trigger input of TIM5) | start/reset/gate TIM5 synchronous to the basic or matrix cycle |
+| `tmp` (trigger time mark pulse) | TIM5_TI1 input 1, **ETH1_PTP3** (auxiliary snapshot trigger of the Ethernet PTP clock) | capture TIM5 or the **PTP system time** at a time mark of the schedule |
+| `rtp` (register time mark pulse) | TIM5_TI1 input 2 | capture TIM5 at the register time mark |
+| `ts[15:0]` (external timestamp) | TIM3 counter (FDCAN_TSCC.TSS = 10) | Rx/Tx timestamps from TIM3 instead of the internal counter, needed for CAN FD (the internal counter counts nominal bit times) |
+| `ascm`, `asct` (ASC) | not listed | ASC not available |
+
+The inputs are selected by the STM32 specific register **FDCAN_TTTS**
+(offset 0x300, not part of the Bosch M_TTCAN): EVTSEL[1:0] and
+SWTDEL[1:0] select evt0..3 and swt0..3. TIM5_TI1 selects
+`fdcan1_tmp`/`fdcan1_rtp` with TIM5_TISEL.TI1SEL.
+
+Consequences:
+
+- External events can only reach the TTCAN via TIM2/TIM3 (e.g. a timer
+  input capture or a timer period generating TRGO) or via the PTP PPS
+  of ETH1.
+- **TTCAN and PTP can be coupled in both directions**: the stop watch
+  captures the TTCAN global time at the PTP second (SWT2 = ETH1_PPS),
+  and a time mark pulse captures the PTP system time at a defined point
+  of the TTCAN schedule (TMEX -> `tmp` -> ETH1 auxiliary snapshot 3).
+  With external clock synchronization (TTOCF.EECS, TURCF.NCL +
+  TTOCN.ECS, TTGTP + TTOCN.SGT) the time master can lock the TTCAN
+  global time to the PTP time, and with EVT2 the schedule phase can be
+  locked to the PTP second (TTOCN.ESCN, section 10).
+- The software alternatives remain usable without the signals:
+  TTOCN.NIG/FGP for gaps, TTTMK/RTMI for time-triggered actions, the TT
+  interrupts for the synchronization of the application.
 
 ### Asynchronous serial communication (ASC)
 
 [4.10] In Level 1/2 the time base can switch the CAN transceiver to an
 external ASC module (e.g. a UART) for predefined windows, allowing
 non-CAN data with higher bit rates on the same wires. This needs the
-`m_ttcan_ascm`/`m_ttcan_asct` signals and an ASC module, it is most
-likely not usable on the STM32MP15. (Note: the ASC encoding differs
+`m_ttcan_ascm`/`m_ttcan_asct` signals and an ASC module. They are not
+listed for the STM32MP15 (RM0436 Table 444), ASC is not usable there. (Note: the ASC encoding differs
 between section 4.10 and the trigger element description 2.4.7.)
 
 ## 12. Use cases
@@ -564,6 +598,7 @@ between section 4.10 and the trigger element description 2.4.7.)
 | **Synchronization to external events** | schedule restarts in phase with an external process (engine, machine cycle) | 2 + GEN | gaps, `m_ttcan_evt` or TTOCN.FGP |
 | **Synchronization to an external clock** | global time locked to an external reference (e.g. GPS/PTP via the time master) | 2 (0) | EECS, TURCF.NCL/TTOCN.ECS, TTGTP/TTOCN.SGT, stop watch |
 | **Coupling of networks** | two TTCAN networks (or TTCAN and FlexRay) in phase | 2 | TTOCN.ESCN, `m_ttcan_evt`, time mark outputs |
+| **Coupling with Ethernet/PTP** (STM32MP15) | TTCAN global time and schedule phase locked to the PTP time of ETH1, correlation of CAN and Ethernet timestamps | 2 (0) | stop watch at ETH1_PPS, time mark pulse to the ETH1 auxiliary snapshot, EECS, ESCN |
 | **Time measurement** | capture the cycle/local/global time at external events | 1, 0, 2 | stop watch (`m_ttcan_swt`) |
 | **Non-CAN data on the CAN wires** | ASC windows for other protocols | 1, 2 | ASC |
 
@@ -583,8 +618,11 @@ Setup phases see the [README](README.md#test-setup).
 | Level 2 global time, clock calibration | limited | yes | two independent oscillators |
 | Level 0 | yes | yes | |
 | gaps (software control: NIG/FGP/TMG) | yes | yes | |
-| gaps / external sync via `m_ttcan_evt`, stop watch, time mark outputs | ? | ? | depends on the STM32MP15 signal routing (RM0436) |
-| ASC | no | no | no ASC module |
+| gaps / schedule phase sync via `evt` from TIM2/TIM3 | yes | yes | TIM2/TIM3 TRGO as event source, FDCAN_TTTS.EVTSEL |
+| stop watch via `swt` from TIM2/TIM3 | yes | yes | FDCAN_TTTS.SWTDEL |
+| time mark pulses / start of cycle to TIM5 | yes | yes | TIM5 input capture/trigger |
+| coupling with PTP (ETH1_PPS, auxiliary snapshot) | yes, with a PTP master on the Ethernet | yes | needs PTP on ETH1 (e.g. linuxptp) |
+| ASC | no | no | ASC signals not available on the STM32MP15 |
 
 Note: the NVIDIA driver currently uses a fixed TUR (TURCF) and has no
 access to TTOCN, TTGTP, TTTMK and the time registers (see
