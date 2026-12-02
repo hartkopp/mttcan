@@ -14,11 +14,13 @@
 # 0.5-1.5 s. Evaluation per segment between these frames:
 # tools/segments.sh (also in segments.txt of the result).
 
+USER_FRAMES=${FRAMES:-}
+
 . "$(dirname "$0")/common.sh"
 
 SINGLES=${SINGLES:-20}
 # record until all single frames have been sent (~2 ms per frame)
-FRAMES=${FRAMES:-$(( (SINGLES + 2) * 500 + SINGLES ))}
+FRAMES=${USER_FRAMES:-$(( (SINGLES + 2) * 500 + SINGLES ))}
 
 down
 reset_config

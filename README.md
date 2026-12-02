@@ -355,6 +355,50 @@ nodes: the alternation started right after the last 0x300 of `cangen`.
 Test: `scripts/tt-07-phase.sh` (single foreign frames, period per
 segment).
 
+### Length of the basic cycle after frames of other nodes
+
+`scripts/tt-07-phase.sh`: reference message only (`tm=999`), FDCAN2
+sends single frames 0x300 with a random pause of 0.5-1.5 s. Recorded
+were 5000 frames (the first 9 of 20 single frames: the script set
+`FRAMES` too low, fixed). Period of the reference message per segment
+(`tools/segments.sh`, without the first period after a 0x300):
+
+| segment started by | periods | mean | histogram |
+| ------------------ | ------- | ---- | --------- |
+| start | 501 | 2001.122 us | 2000: 219, 2001: 31, 2002: 222, 2003: 29 |
+| `300#01` | 681 | 2000.119 us | 2000: 600, 2001: 81 |
+| `300#02` | 610 | 2000.120 us | 2000: 537, 2001: 73 |
+| `300#03` | 540 | 2001.120 us | 2000: 238, 2001: 32, 2002: 237, 2003: 33 |
+| `300#04` | 717 | 2000.120 us | 2000: 631, 2001: 86 |
+| `300#05` | 397 | 2000.118 us | 2000: 350, 2001: 47 |
+| `300#06` | 327 | 2001.122 us | 2000: 142, 2001: 21, 2002: 146, 2003: 18 |
+| `300#07` | 503 | 2000.119 us | 2000: 443, 2001: 60 |
+| `300#08` | 437 | 2000.121 us | 2000: 384, 2001: 53 |
+| `300#09` | 259 | 2001.124 us | 2000: 113, 2001: 16, 2002: 115, 2003: 15 |
+
+* There are exactly two states, and a single frame of another node
+  switches between them at random: 2000.12 us (cycles of 1000 NTU) and
+  2001.12 us (cycles alternating between 1000 and 1001 NTU). Inside a
+  segment the state is stable (no drift, NTU = bit time exactly).
+* No correlation with the position of the foreign frame in the basic
+  cycle in steps of 1 us (resolution of the PEAK timestamps): the
+  relevant phase is below one bit time.
+* TTCSM at the end of the recording: 1001 (0x3e9) in the state 2001.12 us
+  (also at the end of the tt-05 run with `cangen`), 1000 (0x3e8) in the
+  state 2000.12 us (tt-01, tt-05 with `SENDFRAMES=0`, tt-06): the sync
+  mark of the reference message is one NTU later.
+* This confirms the explanation above: the frames of other nodes
+  (hard synchronization at the start of frame, resynchronization)
+  change the phase of the sample points relative to the NTU counter of
+  the time master, which decides whether the transmission request of the
+  Tx_Ref_Trigger is served at the next sample point or one bit time later
+  (manual: basic cycle = time mark + 1 NTU + 1 CAN bit time as upper
+  limit).
+* For the TT schedule this is uncritical: the cycle time restarts with
+  every reference message, all trigger time marks are relative to it.
+  Only the absolute period of the reference message varies by up to one
+  bit time.
+
 Notes on the test setup:
 
 * `cangen` on FDCAN2 (`m_can`) aborted twice with `ENOBUFS` (queue of
