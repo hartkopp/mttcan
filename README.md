@@ -324,6 +324,18 @@ schedule) for 1000 frames and stops. MSC read from the message RAM
 The M_TTCAN stays in schedule with error level S1 (warning): the
 reference messages are still sent.
 
+Repeated with the corrected scripts (989 of 1000 frames 0x300 recorded,
+4011 basic cycles): 56 of 943 basic cycles without 0x300 while
+`cangen` was sending (MSC 0-5), then MSC 7 and S1. Period of the
+reference message while 0x300 was sent: 2000 us: 563, 2001 us: 264,
+delayed by a frame 0x300: 13. After `cangen` stopped (reference messages
+only): 2000 us: 1348, 2001 us: 185, 2002 us: 1351, 2003 us: 183 (mean
+~2001 us, as in the very first measurement). With only the time master
+on the bus the period settles to one of two patterns (2000/2001 us or
+2000/2002 us), probably depending on the phase between the NTU counter
+and the bit timing of the transmitter, which is not resynchronized by
+other nodes.
+
 Notes on the test setup:
 
 * `cangen` on FDCAN2 (`m_can`) aborted twice with `ENOBUFS` (queue of
