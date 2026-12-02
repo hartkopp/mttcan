@@ -6,6 +6,7 @@
 #   DBITRATE  data bitrate for FD=1 (default 2000000)
 #   FRAMES    number of frames recorded with the PEAK adapter (default 5000)
 #   RESULTS   directory for the results (default ../results)
+#   EXTRA     additional files copied into the result directory
 
 set -e
 
@@ -171,6 +172,9 @@ record() {
 
 	echo "recording $FRAMES frames on $P2 ..."
 	candump -H -T 2000 -n "$FRAMES" -f "$dir/candump.log" "$P2,0:0,#FFFFFFFF" || true
+
+	# additional files of the test (e.g. a monitor log)
+	[ -z "$EXTRA" ] || cp $EXTRA "$dir/"
 
 	show > "$dir/status.txt"
 	cat $D/status > "$dir/status-full.txt"
