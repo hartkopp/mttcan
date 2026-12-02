@@ -32,6 +32,7 @@ and records the bus traffic (see below).
 | `tt-03-two-tx.sh` | `200` at 200 and `201` at 400 (two consecutive exclusive windows) |
 | `tt-04-arbitration.sh` | `200` in an arbitrating window at 200, add request every `ADDGAP` s (default 0.01), optional event traffic from FDCAN2 during the recording: `CANGEN="-g 5 -I 150 -L 8 -D i" ./tt-04-arbitration.sh` |
 | `tt-05-rx-trigger.sh` | Rx_Trigger at 950 for filter element 0 (ID 0x300), FDCAN2 sends 0x300 every 1.5 ms for `SENDFRAMES` frames (default 1000) and stops: MSC from the message RAM logged every 0.2 s (`msc.log`), expected: MSC 0 while 0x300 is received, then rising to 7 (Scheduling_Error_1, S1) |
+| `tt-06-long-cycle.sh [tm ...]` | reference message only with Tx_Ref_Trigger at `tm` (default: one run each for 999, 9999 and 49999, i.e. 2 ms, 20 ms, 100 ms at 500 kbit/s), `FRAMES` for ~`DURATION` s per run (default 60): is the deviation of the period constant or proportional to the cycle length? |
 
 Environment variables:
 
@@ -70,7 +71,7 @@ Each run creates `results/<test>-<date>-<time>/` and the archive
 | ---- | ------- |
 | `config.txt` | test, date, kernel, interfaces, mode, `cfg/`, trigger list, Tx buffers, filters |
 | `candump.log` | recorded frames (`candump -l` format, hardware timestamps) |
-| `summary.txt` | offsets of all frames to the preceding reference message, period of the reference message (`tools/offsets.sh`) |
+| `summary.txt` | offsets of all frames to the preceding reference message, period histogram and mean of the reference message (`tools/offsets.sh`) |
 | `status.txt`, `status-full.txt` | TT status and TT interrupt counters after the recording |
 | `regs.txt`, `txbuf.txt` | registers, Tx buffers (content, state, Tx event counter) |
 | `links.txt` | `ip -s -d link` of all CAN interfaces |
@@ -86,7 +87,7 @@ They work on the DK1 and on the PC.
 | Script | Function |
 | ------ | -------- |
 | `period.sh <if> [ID] [count]` | histogram of the period of a CAN ID with the PEAK hardware timestamps, e.g. `tools/period.sh can3 100 5000` |
-| `offsets.sh <log> [if] [ref ID]` | offsets of all frames relative to the preceding reference message and period histogram from a `candump -H -l` log file |
+| `offsets.sh <log> [if] [ref ID]` | offsets of all frames relative to the preceding reference message, period histogram and mean from a `candump -H -l` log file |
 
 ---
 
