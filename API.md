@@ -158,8 +158,10 @@ registers and the STM32MP15 FDCAN_TTTS register (offset 0x300), but
 Counter per TTIR source (SBC, SMC, CSM, SOG, RTMI, TTMI, SWE, GTW, GTD,
 GTE, TXU, TXO, SE1, SE2, ELC, IWT, WT, AW, CER). The handler counts all
 set TTIR bits, but only the enabled interrupts (`cfg/TTIE`) trigger the
-handler: the counters of disabled sources are not reliable. TT errors are additionally printed rate limited
-in the kernel log. Writing anything resets all counters.
+handler: the counters of disabled sources are not reliable. TT errors are
+additionally printed at debug level (dynamic debug, `netdev_dbg()`: no
+console output from the interrupt handler). Writing anything resets all
+counters.
 
 ### `tt_stop`
 
@@ -354,7 +356,7 @@ frame: 516 us).
 ## Open points
 
 * TT errors as CAN error frames to user space (in addition to the
-  counters and the kernel log).
+  counters and the debug messages).
 * Access to the TT time base (cycle time / global time) for received
   frames (e.g. as hardware timestamp).
 * Rx buffers (`sfec=7`) and Rx FIFO 1 in the TT layout.

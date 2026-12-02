@@ -182,8 +182,8 @@ Interrupt handling:
   completion uses the Tx event FIFO (message marker = Tx buffer index, Tx
   timestamp for the order of the echo skb).
 * `int1`: TT interrupts in time-triggered mode (`TTILS`), counted per
-  source in `tt_irq_count[]` (debugfs `ttir_count`), only TT errors are
-  printed.
+  source in `tt_irq_count[]` (debugfs `ttir_count`), TT errors are
+  printed at debug level only (`netdev_dbg()`).
 * CAN state changes with `can_change_state()`, bus-off and restart with
   `can_bus_off()` and the CAN core restart (`restart-ms`).
 
@@ -654,8 +654,19 @@ stopped, BCM running again, BCM stopped again.
   characters on the serial console at 115200 baud. The synchronous
   console output blocks the CPU and delays the CAN_BCM timer and the
   `m_can` interrupts. The same probably happened in the first `tt-10`
-  run after the reboot (`can: raw protocol`). To be confirmed with
-  `dmesg -n 1` (console log level).
+  run after the reboot (`can: raw protocol`).
+
+Repeated with `dmesg -n 1` (the DK1 had `kernel.printk = 7 4 1 7` and
+`console=ttySTM0,115200`: every kernel message went to the serial
+console): the kernel log timestamps of consecutive TT error messages are
+60 us apart instead of 5-6.5 ms, phase C starts cleanly (one switchover
+from `101` to `100`), TXU 2 instead of 17. In phase A the M_TTCAN took
+over for one basic cycle twice: the CAN_BCM reference message was more
+than 354 us late (2354 us after the previous one), the jitter of the
+software time master. Confirmed: the synchronous console output of
+the TT error messages from the interrupt handler caused the irregular
+CAN_BCM frames. The driver prints the TT errors at debug level now
+(fixup of patch 0021, `netdev_dbg()`, counters in `ttir_count`).
 
 ## Test results after step 8 (event-driven mode)
 
