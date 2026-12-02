@@ -309,6 +309,33 @@ mark 200, the frame `200` started after it within the Tx enable window.
 A frame that cannot start within the window is sent at the next
 matching Tx_Trigger.
 
+### Level 1 time master, Rx_Trigger and message status count
+
+`scripts/tt-05-rx-trigger.sh`: filter element 0 for ID 0x300, Rx_Trigger
+at 950, FDCAN2 sends 0x300 with `cangen -g 1.5` (not synchronized to the
+schedule) for 1000 frames and stops. MSC read from the message RAM
+(`trigger/00`, line `ram:`) every 0.2 s:
+
+| Phase | MSC | Error level |
+| ----- | --- | ----------- |
+| 0x300 received | 0, occasionally 1-3 (basic cycles without 0x300 because of the timing of `cangen`) | S0 |
+| after `cangen` stopped | rising by one per basic cycle up to 7 | S1 (Scheduling_Error_1, TTIR.SE1) |
+
+The M_TTCAN stays in schedule with error level S1 (warning): the
+reference messages are still sent.
+
+Notes on the test setup:
+
+* `cangen` on FDCAN2 (`m_can`) aborted twice with `ENOBUFS` (queue of
+  10 frames full at a frame every 1.5 ms, no permanent stall: BQL
+  inflight 0, Tx FIFO and Tx event FIFO empty). The script uses
+  `cangen -p 100` now. The reason for the delay in `m_can` is not
+  analyzed yet.
+* `awk` on the DK1 used the German locale (decimal comma) for the
+  timestamps: the scripts set `LC_ALL=C` now.
+* The recording started after the configuration dump (over one second on
+  the DK1): `candump` is started first now.
+
 Repeated with `scripts/tt-01-ref.sh` (PEAK adapter on the DK1, 5000
 frames): period 2000 us: 4401, 2001 us: 598 (mean 2000.12 us), TTOST
 `el=S0 ms=current_master sys=in_schedule`, no TT errors. The later

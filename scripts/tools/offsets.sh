@@ -8,6 +8,9 @@
 # histogram of the reference message. The PEAK hardware timestamps are
 # taken at the end of the frame.
 
+# C locale: decimal point for awk (e.g. German locale)
+export LC_ALL=C
+
 LOG=${1:?usage: offsets.sh <logfile> [interface] [reference ID]}
 IF=${2:-car11}
 REF=${3:-100}

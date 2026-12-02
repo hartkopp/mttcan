@@ -10,6 +10,9 @@
 
 set -e
 
+# C locale: decimal point for awk/printf (e.g. German locale on the DK1)
+export LC_ALL=C
+
 BITRATE=${BITRATE:-500000}
 DBITRATE=${DBITRATE:-2000000}
 FD=${FD:-0}
@@ -160,6 +163,11 @@ record() {
 	dir=$RESULTS/$name-$(date +%Y%m%d-%H%M%S)
 	mkdir -p "$dir"
 
+	# start the recording first, collect the configuration meanwhile
+	echo "recording $FRAMES frames on $P2 ..."
+	candump -H -T 2000 -n "$FRAMES" -f "$dir/candump.log" "$P2,0:0,#FFFFFFFF" &
+	cdpid=$!
+
 	{
 		echo "test: $name"
 		echo "date: $(date)"
@@ -170,8 +178,7 @@ record() {
 		dump_config
 	} > "$dir/config.txt"
 
-	echo "recording $FRAMES frames on $P2 ..."
-	candump -H -T 2000 -n "$FRAMES" -f "$dir/candump.log" "$P2,0:0,#FFFFFFFF" || true
+	wait $cdpid || true
 
 	# additional files of the test (e.g. a monitor log)
 	[ -z "$EXTRA" ] || cp $EXTRA "$dir/"

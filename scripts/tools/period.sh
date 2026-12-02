@@ -5,6 +5,9 @@
 #
 # Example: period.sh car11 100 5000
 
+# C locale: decimal point for awk (e.g. German locale)
+export LC_ALL=C
+
 IF=${1:?usage: period.sh <interface> [CAN ID] [count]}
 ID=${2:-100}
 N=${3:-5000}
