@@ -35,9 +35,9 @@ COM / AUTOSAR COM, CANopen SYNC). In Linux this is the domain of the
 `CAN_BCM`. The experience from this project should help to improve the
 `CAN_BCM`. Two ideas are a fixed-rate (phase stable) timer mode and a
 `TX_SYNC` operation that synchronises cyclic transmissions to a received
-reference message. The first one is in the patch series now
-(`can: bcm: avoid the drift of the cyclic transmission period`, see
-[Level 1 time slave](#level-1-time-slave)). TT hardware could then be an optional backend for
+reference message. The first one is in the patch series now as the new
+TX_SETUP flag `TX_TIMER_FORWARD` (`can: bcm: add TX_TIMER_FORWARD for phase
+stable cyclic transmissions`, see [Level 1 time slave](#level-1-time-slave)). TT hardware could then be an optional backend for
 better timing precision, while the API stays hardware independent.
 
 ## Approach
@@ -124,7 +124,7 @@ Software: Debian trixie with a mainline kernel as described in
 | 5 | Time master / time slave between the two boards, master failover with potential time masters | done with a CAN_BCM time master (`tt-10`, `tt-11`, `tt-13`), two boards open |
 | 6 | Level 2: global time, clock calibration (TUR), external clock synchronisation | Level 2 time slave and gaps done (`tt-12`, `tt-14`), clock calibration and external synchronisation open |
 | 7 | Error handling: configuration errors, watch triggers, missing reference messages, bus-off in TT mode | watch triggers, missing reference messages, Tx_Underflow, S1/S3 seen in the tests; configuration errors and bus-off in TT mode open |
-| 8 | For comparison: a time master emulated in software (e.g. `CAN_BCM`) with the M_TTCAN as time slave | done (`tt-10` .. `tt-14`), CAN_BCM period drift fixed |
+| 8 | For comparison: a time master emulated in software (e.g. `CAN_BCM`) with the M_TTCAN as time slave | done (`tt-10` .. `tt-14`), CAN_BCM period drift: new flag `TX_TIMER_FORWARD` |
 
 ## Repository content
 
@@ -477,9 +477,14 @@ cycle, Watch_Trigger at 1400 (now 1900). After 5 s the BCM is stopped.
   exact (the latency would remain as jitter). Candidate for the CAN_BCM
   improvements.
 
-Repeated with the CAN_BCM patch `can: bcm: avoid the drift of the cyclic
-transmission period` (`patches/0025`, `hrtimer_forward_now()` in
-`bcm_tx_timeout_handler()`):
+Repeated with the CAN_BCM patch `can: bcm: add TX_TIMER_FORWARD for phase
+stable cyclic transmissions` (`patches/0025`, `hrtimer_forward_now()` in
+`bcm_tx_timeout_handler()`; first version without flag, the default
+behaviour changed). The patch is an opt-in now: the new TX_SETUP flag
+`TX_TIMER_FORWARD` (0x1000) selects the phase stable timer, without the
+flag the behaviour is unchanged (applications may depend on the minimum
+distance of one interval between two frames). `tools/bcm.py` sets the
+flag (`-d` / `BCMTIMER=default`: default timer):
 
 | Check | without patch | with patch |
 | ----- | ------------- | ---------- |
@@ -765,7 +770,7 @@ Notes:
   It sits on top of `dk1-can`, which holds the two STM32MP157A-DK1 device
   tree patches.
 * `patches/` contains the mttcan series (including the `can-rx-offload`
-  fix 0019 and the `CAN_BCM` period drift fix 0025). The driver patches can be
+  fix 0019 and the `CAN_BCM` flag `TX_TIMER_FORWARD` 0025). The driver patches can be
   applied with `git am` to a plain 7.4-rc5 tree. The device tree patch for
   the DK1 (`ARM: dts: stm32: stm32mp157a-dk1: use mttcan driver for
   FDCAN1`) needs the DK1 device tree patches from the

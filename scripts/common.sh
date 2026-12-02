@@ -8,6 +8,7 @@
 #   RESULTS   directory for the results (default ../results)
 #   EXTRA     additional files copied into the result directory
 #   MASTER    interface of the BCM time master (default: FDCAN2 m_can)
+#   BCMTIMER  default: default CAN_BCM timer instead of TX_TIMER_FORWARD
 
 set -e
 
@@ -114,7 +115,8 @@ bcm_start() {
 		command -v python3 > /dev/null || { echo "python3 needed for tools/bcm.py"; exit 1; }
 		rm -f $BCMFIFO
 		mkfifo $BCMFIFO
-		python3 -I "$TOOLS/bcm.py" "$MASTER" < $BCMFIFO &
+		[ "$BCMTIMER" = default ] && bcmopt=-d || bcmopt=
+		python3 -I "$TOOLS/bcm.py" $bcmopt "$MASTER" < $BCMFIFO &
 		BCMPID=$!
 		exec 3> $BCMFIFO
 		trap bcm_close EXIT

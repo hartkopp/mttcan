@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Cyclic transmission of CAN frames with CAN_BCM (TX_SETUP).
 
-usage: bcm.py <interface> [<interval in ms> <frame> [<frame> ...]]
+usage: bcm.py [-d] <interface> [<interval in ms> <frame> [<frame> ...]]
+
+The cyclic transmission uses TX_TIMER_FORWARD (phase stable timer, patch
+"can: bcm: add TX_TIMER_FORWARD ..."; ignored by kernels without it).
+-d: default BCM timer (next expiry = current time + interval).
 
 Frames in cansend notation, classic CAN: 100#00, 100#80.01.00.00.
 With more than one frame, CAN_BCM sends the next frame of the sequence
@@ -25,6 +29,7 @@ TX_DELETE = 2
 SETTIMER = 0x0001
 STARTTIMER = 0x0002
 TX_ANNOUNCE = 0x0008
+TX_TIMER_FORWARD = 0x1000
 CAN_EFF_FLAG = 0x80000000
 
 
@@ -52,11 +57,12 @@ def head(opcode, flags, usec, can_id, nframes):
 
 
 class Bcm:
-    def __init__(self, ifname):
+    def __init__(self, ifname, flags):
         self.s = socket.socket(socket.AF_CAN, socket.SOCK_DGRAM,
                                socket.CAN_BCM)
         self.s.connect((ifname,))
         self.can_id = None
+        self.flags = flags
 
     def stop(self):
         if self.can_id is not None:
@@ -68,20 +74,25 @@ class Bcm:
         if self.can_id is not None and self.can_id != frames[0][0]:
             self.stop()
         usec = int(round(float(ival) * 1000))
-        self.s.send(head(TX_SETUP, SETTIMER | STARTTIMER | TX_ANNOUNCE,
-                         usec, frames[0][0], len(frames)) +
+        self.s.send(head(TX_SETUP, SETTIMER | STARTTIMER | TX_ANNOUNCE |
+                         self.flags, usec, frames[0][0], len(frames)) +
                     b''.join(f[1] for f in frames))
         self.can_id = frames[0][0]
 
 
 def main():
-    if len(sys.argv) < 2 or len(sys.argv) == 3:
+    args = sys.argv[1:]
+    flags = TX_TIMER_FORWARD
+    if args and args[0] == '-d':
+        flags = 0
+        args = args[1:]
+    if not args or len(args) == 2:
         sys.exit(__doc__)
     signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))
-    bcm = Bcm(sys.argv[1])
+    bcm = Bcm(args[0], flags)
     try:
-        if len(sys.argv) > 3:
-            bcm.setup(sys.argv[2], sys.argv[3:])
+        if len(args) > 2:
+            bcm.setup(args[1], args[2:])
         for line in sys.stdin:
             args = line.split()
             if not args:

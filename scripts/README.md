@@ -53,6 +53,7 @@ Environment variables:
 | `RESULTS` | `../results` | directory for the results |
 | `EXTRA` | - | additional files copied into the result directory |
 | `MASTER` | FDCAN2 (`m_can`) | interface of the time master emulated with CAN_BCM (`tools/bcm.py`, needs `python3`), e.g. `MASTER=can2` for the first PEAK channel |
+| `BCMTIMER` | - | `default`: CAN_BCM without `TX_TIMER_FORWARD` (period drift, for comparison) |
 
 `common.sh` contains the helpers (`down`, `up`, `up_peer`, `up_peak`,
 `reset_config`, `trig`, `txbuf`, `show`, `show_triggers`,
@@ -100,7 +101,7 @@ They work on the DK1 and on the PC.
 | ------ | -------- |
 | `period.sh <if> [ID] [count]` | histogram of the period of a CAN ID with the PEAK hardware timestamps, e.g. `tools/period.sh can3 100 5000` |
 | `segments.sh <log> [if] [ref ID]` | period of the reference message (count, mean, histogram) per segment between other frames |
-| `bcm.py <if> [<ms> <frame> ...]` | cyclic transmission with CAN_BCM (frame sequences, e.g. a cycle count), further settings and `stop` line by line from stdin (used via `bcm_start`/`bcm_stop` in `common.sh`) |
+| `bcm.py [-d] <if> [<ms> <frame> ...]` | cyclic transmission with CAN_BCM (frame sequences, e.g. a cycle count), further settings and `stop` line by line from stdin (used via `bcm_start`/`bcm_stop` in `common.sh`); uses `TX_TIMER_FORWARD` (patch 0025), `-d` the default timer |
 | `pattern.sh <log> [if] [ref IDs]` | frames per basic cycle: first data byte of the reference message and the IDs up to the next reference message, counted |
 | `idcount.sh <log> [if] [slot]` | number of frames per ID in time slots (default 0.5 s) |
 | `offsets.sh <log> [if] [ref ID]` | offsets of all frames relative to the preceding reference message, period histogram and mean from a `candump -H -l` log file |
