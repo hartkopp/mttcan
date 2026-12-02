@@ -42,6 +42,10 @@ for n in /sys/class/net/*; do
 	fi
 done
 
+# load the CAN protocol modules now: loading them during a test (first
+# candump/cansend after boot) delays the CAN_BCM timer by milliseconds
+modprobe -a can-raw can-bcm 2>/dev/null || true
+
 echo "mttcan=$M m_can=${C:-none} peak=${P1:-none} ${P2:-} bitrate=$BITRATE fd=$FD"
 
 if [ "$FD" = 1 ]; then

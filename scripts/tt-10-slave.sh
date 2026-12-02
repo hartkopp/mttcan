@@ -8,6 +8,10 @@
 # the slave reaches its Watch_Trigger (missing reference message, S3) and
 # stops all TT communication.
 #
+# Watch_Trigger at 1900 (3.8 ms): a reference message of the CAN_BCM may
+# be delayed by up to 1.8 ms (software timer) before the slave reports a
+# missing reference message.
+#
 # Expected: 100 and 200 alternating (pattern.txt), 200 at a constant
 # offset after 100 (summary.txt) although the period of the BCM jitters
 # (software timer), TTOST ms=slave sys=in_schedule while the BCM runs,
@@ -29,7 +33,7 @@ echo "tm=0" > $D/cfg/TTOCF		# time slave
 echo "ccm=0 entt=1" > $D/cfg/TTMLM	# 1 Tx_Trigger per matrix cycle
 
 trig 00 "tm=200 type=tx_continuous mnr=1"
-trig 01 "tm=1400 type=watch"
+trig 01 "tm=1900 type=watch"
 txbuf 01 "200#1122334455667788 add"
 
 show_triggers

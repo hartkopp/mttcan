@@ -454,7 +454,7 @@ master without a second TTCAN node.
 
 `scripts/tt-10-slave.sh`: CAN_BCM sends `100#00` every 2 ms, the M_TTCAN
 (time slave, TTOCF.TM = 0) sends `200` at cycle time 200 in every basic
-cycle, Watch_Trigger at 1400. After 5 s the BCM is stopped.
+cycle, Watch_Trigger at 1400 (now 1900). After 5 s the BCM is stopped.
 
 | Check | Result |
 | ----- | ------ |
@@ -476,6 +476,30 @@ cycle, Watch_Trigger at 1400. After 5 s the BCM is stopped.
   `hrtimer_forward()` on the previous expiry the mean period would be
   exact (the latency would remain as jitter). Candidate for the CAN_BCM
   improvements.
+
+Repeated with the CAN_BCM patch `can: bcm: avoid the drift of the cyclic
+transmission period` (`patches/0025`, `hrtimer_forward_now()` in
+`bcm_tx_timeout_handler()`):
+
+| Check | without patch | with patch |
+| ----- | ------------- | ---------- |
+| mean period | 2042.3 us | **2000.09 us** |
+| min / max | 2016 / 2162 us | 1950 / 2052 us |
+| distribution | two peaks at ~2030 and ~2074 us | 1990-2009 us: 2215 of 2454 (90 %) |
+
+The period is exact on average now, the latency of the timer callback
+remains as jitter around the nominal time (+-50 us).
+
+In this run the slave sent `200` only during the first ~580 basic cycles:
+right at the start of the recording the Watch_Trigger at 1400 was
+reached (TTIR.WT, S3 with bus monitoring: no more transmissions, SBC
+counted further, SMC stopped). It was the first run after a reboot:
+the kernel log shows the loading of `can-raw` (first `candump`) at the
+same time (`158.835` / `158.837`). The module loading delayed the CAN_BCM
+timer by more than 800 us (reference message later than 2.8 ms). The
+scripts load `can-raw` and `can-bcm` now at the start, and the
+Watch_Trigger of the slave tests is at 1900 (3.8 ms, tolerance 1.8 ms for
+the software time master).
 
 ### Matrix cycle with 4 basic cycles (time slave)
 

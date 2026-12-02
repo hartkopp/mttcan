@@ -37,7 +37,7 @@ echo "ccm=0 entt=1" > $D/cfg/TTMLM	# 1 Tx_Trigger per matrix cycle
 trig 00 "tm=200 type=tx_continuous mnr=1"
 trig 01 "tm=300 type=time_base"
 trig 02 "tm=1050 type=tx_ref"
-trig 03 "tm=1400 type=watch"
+trig 03 "tm=1900 type=watch"
 txbuf 01 "200#1122334455667788 add"
 
 show_triggers

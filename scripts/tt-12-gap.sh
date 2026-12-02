@@ -39,7 +39,7 @@ echo "tm=0 gen=1" > $D/cfg/TTOCF	# time slave, event-synchronized
 echo "ccm=0 entt=1" > $D/cfg/TTMLM	# 1 Tx_Trigger per matrix cycle
 
 trig 00 "tm=200 type=tx_continuous mnr=1"
-trig 01 "tm=1400 type=watch"
+trig 01 "tm=1900 type=watch"
 trig 02 "tm=0xff00 type=watch_gap"
 txbuf 01 "200#1122334455667788 add"
 
