@@ -204,7 +204,9 @@ including `can: mttcan: fix double counting of received frames` and
 Notes:
 
 * `candump -e` only formats error frames, they are received with an
-  error mask in the filter only, e.g. `candump -e any,0~0,#FFFFFFFF`.
+  error mask in the filter only: `candump -e any,0:0,#FFFFFFFF` shows
+  all frames and the error frames, `candump -e any,0~0,#FFFFFFFF` only
+  the error frames (`0~0` is an inverted filter that matches no frame).
 * can-utils versions without `CAN_ERR_CNT` support print "Error class
   0x204 is invalid" for state change error frames with error counters.
 * The error counters are not reset by `ip link set down/up` (CCCR.INIT
