@@ -58,7 +58,7 @@ commits on top of an unmodified import of the NVIDIA sources.
 | 7 | NVIDIA sysfs interface: removed instead of fixed, operating mode and message RAM layout at runtime instead of device tree properties (reasons: see the end of [API_NV.md](API_NV.md)) | done (not tested on hardware yet) |
 | 8 | New debugfs interface for diagnosis and full TT control (see [API.md](API.md)) | done (not tested on hardware yet) |
 | 9 | Test scripts/programs for the TT features | open |
-| 10 | Try out the TTCAN features: Level 1, Level 0/2 (global time), gaps, clock synchronisation | open |
+| 10 | Try out the TTCAN features: Level 1, Level 0/2 (global time), gaps, clock synchronisation | in progress: Level 1 time master with reference message ok (see [TTCAN test results](#ttcan-test-results)) |
 
 The working driver from step 5 is the reference for the larger rework in
 step 6.
@@ -185,6 +185,32 @@ Interrupt handling:
   printed.
 * CAN state changes with `can_change_state()`, bus-off and restart with
   `can_bus_off()` and the CAN core restart (`restart-ms`).
+
+## TTCAN test results
+
+### Level 1 time master, reference message only
+
+Configuration as in the example of [API.md](API.md): `mode` = `level1`,
+TTRMC `sid=0x100`, TTOCF `tm=1`, trigger 00 `tm=999 type=tx_ref`,
+trigger 01 `tm=1100 type=watch`, 500 kbit/s classic CAN, TURCF calculated
+by the driver (NTU = bit time = 2 us). FDCAN2 (`m_can`) and the PEAK
+adapter on the bus for the acknowledge, measured with the hardware
+timestamps of the PEAK adapter (`candump -H`, 1 us resolution).
+
+| Check | Result |
+| ----- | ------ |
+| reference message | `100 [1] 00` every 2 ms (Level 1: one data byte with the cycle count, 0 with `ccm=0`) |
+| TTOST | `el=S0 ms=current_master sys=in_schedule qcs=1` |
+| TT interrupts after ~25 s | SBC = SMC = 12332 (`ccm=0`: every basic cycle is a matrix cycle), CSM = 2 (start), no errors, no kernel messages |
+| TURNA | `nav=0x1ffe0`: NC/DC = 131040/2730 = 48 CAN clocks = 1 bit time (TURCF calculated by the driver) |
+| TTCSM | `csm=0x3e8`: sync mark of the reference message at cycle time 1000 |
+| TXBTO | bit 0 set: the reference message counts as transmission of Tx buffer 0 (Tx buffer 0 provides the optional additional payload of the reference message, manual 4.7.1) |
+| period over 5000 cycles | 2000 us: 2201, 2001 us: 299, 2002 us: 2202, 2003 us: 298. Mean 2001.12 us (1000.56 NTU), jitter +-1.5 us (< 1 NTU) |
+
+Open: the manual gives Tx_Ref_Trigger time mark + 1 NTU + 1 bit time
+(2002 us) as length of the basic cycle, the mean is 2001.12 us. A test
+with a long basic cycle (e.g. 100 ms) will show whether this is a constant
+offset or a clock deviation between the DK1 and the PEAK adapter.
 
 ## Test results after step 8 (event-driven mode)
 

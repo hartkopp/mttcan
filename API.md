@@ -1,7 +1,9 @@
 # mttcan debugfs interface
 
 **Status:** implemented (commit `can: mttcan: add a debugfs interface for
-the TT configuration`), **not tested on the hardware yet**. debugfs is
+the TT configuration`). Tested: event-driven mode, Level 1 time master
+with the reference message (see the example below and the test results
+in [README.md](README.md)). debugfs is
 explicitly not an ABI: file names and formats may change at any time.
 
 ## Concept
@@ -239,6 +241,13 @@ tm=0x0 cc=0 asc=0 tmin=0 tmex=0 type=tx_ref ftype=0 mnr=0 msc=0 raw=0x00000000,0
 Dedicated Tx buffers in time-triggered operation. This is the explicit
 frame → Tx buffer mapping (the MNR of the Tx triggers).
 
+**Tx buffer 0** belongs to the reference message of a (potential) time
+master (manual 4.7.1): with TTRMC `rmps=1` and a pending request for Tx
+buffer 0 the additional payload (Level 1: bytes 2-8, Level 0/2: bytes
+5-8) and the DLC of the reference message are taken from Tx buffer 0.
+The transmission of the reference message also sets TXBTO bit 0. Use Tx
+buffers 1-31 for the Tx triggers.
+
 Write (frames in `cansend` notation):
 
 | Input | Function |
@@ -282,8 +291,7 @@ of the last transmission (TSCV, 16 bit).
 
 ## Example: Level 1 time master with the reference message only
 
-Untested starting point for the first TT experiment (500 kbit/s, NTU =
-bit time = 2 µs):
+Tested on the DK1 (500 kbit/s, NTU = bit time = 2 µs):
 
 ```
 D=/sys/kernel/debug/mttcan/4400e000.can
