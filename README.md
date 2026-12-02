@@ -477,6 +477,33 @@ cycle, Watch_Trigger at 1400. After 5 s the BCM is stopped.
   exact (the latency would remain as jitter). Candidate for the CAN_BCM
   improvements.
 
+### Matrix cycle with 4 basic cycles (time slave)
+
+`scripts/tt-11-matrix.sh`: CAN_BCM sends the sequence `100#00`, `100#01`,
+`100#02`, `100#03` (Cycle_Count 0-3, one frame every 2 ms), the M_TTCAN
+(time slave) sends depending on the cycle code: `200` at 200 in every
+basic cycle (cc=1), `201` at 400 in cycle 0 (cc=4), `202` at 400 in
+cycle 2 (cc=6), `203` at 600 in cycles 1 and 3 (cc=3), TTMLM.ENTT = 8.
+
+| Check | Result |
+| ----- | ------ |
+| frames per basic cycle | `100#00`: `200 201` (611), `100#01`: `200 203` (610), `100#02`: `200 202` (610), `100#03`: `200 203` (610): no deviation |
+| TTOST while the BCM runs | `el=S0 ms=slave sys=in_schedule`, TTCTC.CC follows the received Cycle_Count |
+| TT interrupts | SBC 2981, SMC 746 (= SBC / 4: start of matrix cycle at Cycle_Count 0), no Tx_Underflow/Tx_Overflow (ENTT correct) |
+| Tx events per buffer | `201`: 745, `202`: 745, `203`: 1490 (= 1/4, 1/4, 1/2 of the basic cycles) |
+| end of `100` → end of frame | `200`: 538-545 us, `201`/`202`: 934-937 us, `203`: 1332-1337 us |
+| after the BCM stopped | WT, `el=S3 ms=master_off sys=out_of_sync` |
+
+* Cycle codes work as described in the manual (repeat factor = most
+  significant 1, first basic cycle = bits below). Two triggers with the
+  same time mark (400) and different cycle codes are allowed.
+* The time slave takes the Cycle_Count from the reference message
+  (TTMLM.CCM is ignored by time slaves): a CAN_BCM frame sequence is
+  sufficient to emulate a matrix cycle.
+* The Tx event counter of Tx buffer 1 showed 5959 (2980 from the
+  preceding tt-10 run): `echo clear > txbuf/NN` did not reset the
+  counter. Fixed in the driver (fixup for the debugfs patch).
+
 ## Test results after step 8 (event-driven mode)
 
 Regression test of the event-driven mode after the removal of the sysfs

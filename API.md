@@ -260,7 +260,7 @@ Write (frames in `cansend` notation):
 | `<frame> add` | store the frame and set the add request |
 | `add` | set the add request for the stored frame |
 | `cancel` | cancellation request (TXBCR), no add request at the next start |
-| `clear` | cancellation request and remove the stored frame |
+| `clear` | cancellation request, remove the stored frame and reset the Tx event counter |
 
 Frame notation as in `cansend`: `123#1122334455667788` (11 bit ID),
 `12345678#11` (29 bit ID), `123#R` / `123#R4` (RTR), `123##1112233`
@@ -291,7 +291,9 @@ count=17 ts=0x1234
 Line 1: stored frame (`-` if none). Line 2 (interface up, TT mode): the
 content of the Tx buffer in the message RAM and the state bits. Line 3:
 number of transmissions from this buffer (Tx events) and the timestamp
-of the last transmission (TSCV, 16 bit).
+of the last transmission (TSCV, 16 bit). The counter is kept over
+down/up of the interface (like the interface statistics) and reset by
+`clear`.
 
 ## Example: Level 1 time master with the reference message only
 
