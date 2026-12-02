@@ -323,6 +323,27 @@ between triggers.
 The trigger memory may only be written in INIT state: the schedule is
 static during operation.
 
+**Found on the STM32MP15 (M_TTCAN 3.2.1): no transmit trigger directly
+after a Tx_Trigger.** When a Tx_Trigger becomes active, the FSE switches
+to the next trigger and the Tx handler immediately loads the message of
+this next trigger into its output buffer, if it is a transmit trigger
+(including the Tx_Ref_Trigger). The frame of the active Tx_Trigger starts
+at the next sample point only and has been overwritten by then: the bus
+shows the message of the next trigger (e.g. the reference message), while
+the Tx event FIFO reports a successful transmission of the original Tx
+buffer. The distance between the time marks does not matter (799 NTU in
+the test). A trigger without bus action (Time_Base_Trigger) after each
+Tx_Trigger, outside of its Tx enable window, solves this:
+
+```
+ TM 100  Time_Base_Trigger
+ TM 200  Tx_Trigger_Continuous (Tx buffer 1)
+ TM 300  Time_Base_Trigger      <- required, otherwise the reference
+                                   message is sent at TM 200
+ TM 999  Tx_Ref_Trigger
+ TM 1100 Watch_Trigger
+```
+
 ## 7. Message handling
 
 ### Transmission

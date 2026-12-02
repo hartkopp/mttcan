@@ -312,6 +312,37 @@ in the data byte) every 2 ms on the bus, TTOST `ms=current_master
 sys=in_schedule el=S0`, SBC counter increasing. Period and jitter can be
 measured with the hardware timestamps of the PEAK adapter.
 
+## Example: exclusive time window with a Tx buffer
+
+Tested on the DK1, continues the example above: frame `200` from Tx
+buffer 1 in every basic cycle at cycle time 200 NTU.
+
+```
+ip link set can1 down
+echo "ccm=0 entt=1" > $D/cfg/TTMLM         # 1 Tx_Trigger per matrix cycle
+echo "tm=100 type=time_base" > $D/trigger/00
+echo "tm=200 type=tx_continuous mnr=1" > $D/trigger/01
+echo "tm=300 type=time_base" > $D/trigger/02   # required, see below
+echo "tm=999 type=tx_ref" > $D/trigger/03
+echo "tm=1100 type=watch" > $D/trigger/04
+echo "200#1122334455667788 add" > $D/txbuf/01
+ip link set can1 up type can bitrate 500000
+```
+
+Result: `100 [1] 00` and `200 [8] 11 22 33 44 55 66 77 88` alternating,
+SOF to SOF 402 us (the PEAK timestamps are taken at the end of the
+frame: 516 us).
+
+* `entt` must match the number of Tx_Triggers in the matrix cycle (Tx
+  underflow S1 / overflow S2 otherwise).
+* **A transmit trigger must not follow a Tx_Trigger directly** (see
+  [TTCAN.md](TTCAN.md), section 6): without the Time_Base_Trigger at 300
+  the FSE switches to the Tx_Ref_Trigger when the Tx_Trigger at 200
+  becomes active, the Tx handler loads the reference message into the
+  output buffer before the frame of Tx buffer 1 starts, and the bus shows
+  a reference message at cycle time 200 (which restarts the basic cycle).
+  The Tx event FIFO reports a transmission of Tx buffer 1 nevertheless.
+
 ## Open points
 
 * TT errors as CAN error frames to user space (in addition to the

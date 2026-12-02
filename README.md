@@ -58,7 +58,7 @@ commits on top of an unmodified import of the NVIDIA sources.
 | 7 | NVIDIA sysfs interface: removed instead of fixed, operating mode and message RAM layout at runtime instead of device tree properties (reasons: see the end of [API_NV.md](API_NV.md)) | done (not tested on hardware yet) |
 | 8 | New debugfs interface for diagnosis and full TT control (see [API.md](API.md)) | done (not tested on hardware yet) |
 | 9 | Test scripts/programs for the TT features | open |
-| 10 | Try out the TTCAN features: Level 1, Level 0/2 (global time), gaps, clock synchronisation | in progress: Level 1 time master with reference message ok (see [TTCAN test results](#ttcan-test-results)) |
+| 10 | Try out the TTCAN features: Level 1, Level 0/2 (global time), gaps, clock synchronisation | in progress: Level 1 time master with reference message and exclusive time window ok (see [TTCAN test results](#ttcan-test-results)) |
 
 The working driver from step 5 is the reference for the larger rework in
 step 6.
@@ -206,6 +206,27 @@ timestamps of the PEAK adapter (`candump -H`, 1 us resolution).
 | TTCSM | `csm=0x3e8`: sync mark of the reference message at cycle time 1000 |
 | TXBTO | bit 0 set: the reference message counts as transmission of Tx buffer 0 (Tx buffer 0 provides the optional additional payload of the reference message, manual 4.7.1) |
 | period over 5000 cycles | 2000 us: 2201, 2001 us: 299, 2002 us: 2202, 2003 us: 298. Mean 2001.12 us (1000.56 NTU), jitter +-1.5 us (< 1 NTU) |
+
+### Level 1 time master, exclusive time window
+
+Additionally `200#1122334455667788` from Tx buffer 1 at cycle time 200
+(see the second example in [API.md](API.md)).
+
+| Trigger list | Result |
+| ------------ | ------ |
+| `tx_continuous` 200, `tx_ref` 999, `watch` 1100 | frame `200` never on the bus: at cycle time 200 a **reference message** is sent (basic cycle 201 NTU = 402 us, TTCSM = 201), the Tx event FIFO reports transmissions of Tx buffer 1 (ID 0x200, DLC 8, MM 1) |
+| additionally `time_base` 100 before the Tx_Trigger | unchanged |
+| `tx_single` instead of `tx_continuous`, `add` three times | three Tx events of Tx buffer 1, no frame `200` on the bus |
+| `cancel` of Tx buffer 1 while running | basic cycle back to 2 ms: the pending request of Tx buffer 1 causes the reference message at 200 |
+| additionally `time_base` 300 **after** the Tx_Trigger | ok: `100` and `200` alternating, SOF to SOF 402 us, period 2000 us |
+
+Explanation: when the Tx_Trigger becomes active, the FSE switches to the
+next trigger, and the Tx handler loads the message of the next transmit
+trigger (here the Tx_Ref_Trigger) into its output buffer before the frame
+of the Tx_Trigger starts at the next sample point. A Time_Base_Trigger
+after each Tx_Trigger is required (see [TTCAN.md](TTCAN.md), section 6).
+
+The PEAK hardware timestamps are taken at the end of the frame.
 
 Open: the manual gives Tx_Ref_Trigger time mark + 1 NTU + 1 bit time
 (2002 us) as length of the basic cycle, the mean is 2001.12 us. A test
