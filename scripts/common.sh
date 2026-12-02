@@ -7,6 +7,7 @@
 #   FRAMES    number of frames recorded with the PEAK adapter (default 5000)
 #   RESULTS   directory for the results (default ../results)
 #   EXTRA     additional files copied into the result directory
+#   MASTER    interface of the BCM time master (default: FDCAN2 m_can)
 
 set -e
 
@@ -94,6 +95,58 @@ reset_config() {
 	echo event > $D/mode
 }
 
+# BCM time master (tools/bcm.py) on MASTER (default: FDCAN2 m_can, or e.g.
+# MASTER=$P1 for the first PEAK channel). One bcm.py process per script,
+# controlled via a FIFO (file descriptor 3, also from background jobs).
+MASTER=${MASTER:-$C}
+BCMPID=
+BCMFIFO=/tmp/mttcan-bcm.fifo
+
+# bcm_start <interval in ms> <frame> [<frame> ...]: set up or update the
+# cyclic transmission, the first frame is sent immediately
+bcm_start() {
+	if [ -z "$BCMPID" ]; then
+		[ -n "$MASTER" ] || { echo "no interface for the BCM time master"; exit 1; }
+		command -v python3 > /dev/null || { echo "python3 needed for tools/bcm.py"; exit 1; }
+		rm -f $BCMFIFO
+		mkfifo $BCMFIFO
+		python3 -I "$TOOLS/bcm.py" "$MASTER" < $BCMFIFO &
+		BCMPID=$!
+		exec 3> $BCMFIFO
+		trap bcm_close EXIT
+	fi
+	echo "$*" >&3
+	echo "$(date +%T.%N | cut -c1-12) BCM on $MASTER: every $1 ms: $(shift; echo "$@")"
+}
+
+# bcm_stop: stop the cyclic transmission
+bcm_stop() {
+	echo stop >&3
+	echo "$(date +%T.%N | cut -c1-12) BCM on $MASTER stopped"
+}
+
+bcm_close() {
+	[ -n "$BCMPID" ] || return 0
+	exec 3>&-
+	kill $BCMPID 2>/dev/null || true
+	wait $BCMPID 2>/dev/null || true
+	rm -f $BCMFIFO
+	BCMPID=
+}
+
+# snap <label>: append the TT status and the TT interrupt counters != 0
+# with a time stamp to SNAPLOG (copied into the result with EXTRA=$SNAPLOG)
+SNAPLOG=/tmp/snap.log
+rm -f $SNAPLOG
+snap() {
+	{
+		echo "== $(date +%T.%N | cut -c1-12) $*"
+		grep -E "^TTOST|^TTCTC|^TTCSM" $D/status
+		awk '$2 != 0' $D/ttir_count | tr '\n' ' '
+		echo
+	} >> $SNAPLOG
+}
+
 # trigger element: trig <index 00..63> "<fields>"
 trig() {
 	echo "$2" > $D/trigger/$1
@@ -162,6 +215,7 @@ record() {
 
 	dir=$RESULTS/$name-$(date +%Y%m%d-%H%M%S)
 	mkdir -p "$dir"
+	RESULT_DIR=$dir
 
 	# start the recording first, collect the configuration meanwhile
 	echo "recording $FRAMES frames on $P2 ..."
@@ -198,4 +252,15 @@ record() {
 	echo "== summary"
 	cat "$dir/summary.txt"
 	echo "== result: $dir.tar.gz"
+}
+
+# add_result <file> <command> [<args>]: run an evaluation on the last
+# result (RESULT_DIR), save and show its output and update the archive
+add_result() {
+	[ -n "$RESULT_DIR" ] || return 0
+	f=$1
+	shift
+	echo "== ${f%.txt}"
+	"$@" | tee "$RESULT_DIR/$f"
+	tar -C "${RESULT_DIR%/*}" -czf "$RESULT_DIR.tar.gz" "${RESULT_DIR##*/}"
 }

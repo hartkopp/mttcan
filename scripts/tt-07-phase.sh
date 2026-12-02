@@ -51,6 +51,4 @@ fi
 trap '[ -z "$PIDS" ] || kill $PIDS 2>/dev/null' EXIT
 
 record tt-07-phase
-last=$(ls -td "$RESULTS"/tt-07-phase-*/ | head -1)
-"$TOOLS/segments.sh" "$last/candump.log" "$P2" "$(ref_id)" | tee "$last/segments.txt"
-tar -C "$RESULTS" -czf "${last%/}.tar.gz" "$(basename "$last")"
+add_result segments.txt "$TOOLS/segments.sh" "$RESULT_DIR/candump.log" "$P2" "$(ref_id)"

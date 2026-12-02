@@ -34,6 +34,10 @@ and records the bus traffic (see below).
 | `tt-05-rx-trigger.sh` | Rx_Trigger at 950 for filter element 0 (ID 0x300), FDCAN2 sends 0x300 every 1.5 ms for `SENDFRAMES` frames (default 1000) and stops: MSC from the message RAM logged every 0.2 s (`msc.log`), expected: MSC 0 while 0x300 is received, then rising to 7 (Scheduling_Error_1, S1); `SENDFRAMES=0`: no 0x300, S1 from the start |
 | `tt-06-long-cycle.sh [tm ...]` | reference message only with Tx_Ref_Trigger at `tm` (default: one run each for 999, 9999 and 49999, i.e. 2 ms, 20 ms, 100 ms at 500 kbit/s), `FRAMES` for ~`DURATION` s per run (default 60): is the deviation of the period constant or proportional to the cycle length? |
 | `tt-07-phase.sh` | reference message only (as `tt-01-ref.sh`), FDCAN2 sends `SINGLES` (default 20) single frames 0x300 with a random pause of 0.5-1.5 s: period of the reference message per segment between these frames (`segments.txt`): does a foreign frame switch between the states 2000.12 us and 2001.12 us? |
+| `tt-10-slave.sh` | **Level 1 time slave**: CAN_BCM on `MASTER` sends the reference message `100#00` every 2 ms, the M_TTCAN sends `200` at 200 in every basic cycle; after `RUN` s (default 5) the BCM stops (missing reference message, S3) |
+| `tt-11-matrix.sh` | **matrix cycle** of 4 basic cycles: CAN_BCM sends the sequence `100#00` .. `100#03` (Cycle_Count), the slave sends `200` every cycle, `201` in cycle 0, `202` in cycle 2, `203` in cycles 1 and 3 (cycle codes) |
+| `tt-12-gap.sh` | **Level 2 time slave with gaps** (TTOCF.GEN = 1): reference messages periodic (2 ms), with Next_is_Gap every 10 ms (CAN_BCM), then single ones at random times (`cansend`): each starts one basic cycle |
+| `tt-13-failover.sh` | **potential time master**: CAN_BCM as time master with priority 0 (`100`), the M_TTCAN as backup master with priority 1 (`101`): takes over when the BCM stops and returns to backup master when it runs again |
 
 Environment variables:
 
@@ -44,6 +48,7 @@ Environment variables:
 | `FRAMES` | 5000 | number of frames recorded with the PEAK adapter |
 | `RESULTS` | `../results` | directory for the results |
 | `EXTRA` | - | additional files copied into the result directory |
+| `MASTER` | FDCAN2 (`m_can`) | interface of the time master emulated with CAN_BCM (`tools/bcm.py`, needs `python3`), e.g. `MASTER=can2` for the first PEAK channel |
 
 `common.sh` contains the helpers (`down`, `up`, `up_peer`, `up_peak`,
 `reset_config`, `trig`, `txbuf`, `show`, `show_triggers`,
@@ -77,6 +82,8 @@ Each run creates `results/<test>-<date>-<time>/` and the archive
 | `regs.txt`, `txbuf.txt` | registers, Tx buffers (content, state, Tx event counter) |
 | `links.txt` | `ip -s -d link` of all CAN interfaces |
 | `dmesg.txt` | last kernel messages |
+| `snap.log` | TT status at the phases of the test (`tt-10` .. `tt-13`, `snap` in `common.sh`) |
+| `pattern.txt`, `idcount.txt`, `segments.txt` | additional evaluations of some tests |
 
 The `.tar.gz` can be uploaded for the evaluation. `results/` is not part
 of the git repository.
@@ -89,6 +96,9 @@ They work on the DK1 and on the PC.
 | ------ | -------- |
 | `period.sh <if> [ID] [count]` | histogram of the period of a CAN ID with the PEAK hardware timestamps, e.g. `tools/period.sh can3 100 5000` |
 | `segments.sh <log> [if] [ref ID]` | period of the reference message (count, mean, histogram) per segment between other frames |
+| `bcm.py <if> [<ms> <frame> ...]` | cyclic transmission with CAN_BCM (frame sequences, e.g. a cycle count), further settings and `stop` line by line from stdin (used via `bcm_start`/`bcm_stop` in `common.sh`) |
+| `pattern.sh <log> [if] [ref IDs]` | frames per basic cycle: first data byte of the reference message and the IDs up to the next reference message, counted |
+| `idcount.sh <log> [if] [slot]` | number of frames per ID in time slots (default 0.5 s) |
 | `offsets.sh <log> [if] [ref ID]` | offsets of all frames relative to the preceding reference message, period histogram and mean from a `candump -H -l` log file |
 
 ---
