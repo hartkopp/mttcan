@@ -246,6 +246,14 @@ one update from `AABBCCDDEEFF0011` to `1122334455667788`:
 | reference message period | 2000 us: 1537, 2001 us: 497 (mean 2000.24 us) |
 | end of reference message → end of frame `200` | `1122334455667788`: 516 us (746), 517 us (102); `AABBCCDDEEFF0011`: 518 us (1042), 519 us (144). The 2 us difference is one stuff bit, the jitter of the Tx_Trigger relative to the reference message is within the 1 us timestamp resolution |
 
+Repeated with `scripts/tt-01-ref.sh` (PEAK adapter on the DK1, 5000
+frames): period 2000 us: 4401, 2001 us: 598 (mean 2000.12 us), TTOST
+`el=S0 ms=current_master sys=in_schedule`, no TT errors. The later
+measurements with Tx windows also gave 2000.24 us and 2000.37 us: the
+first measurement (2001.12 us, alternating 2000/2002 us) is the outlier.
+A basic cycle of 1000 NTU with a clock deviation of about 60-180 ppm
+between the DK1 and the PEAK adapter fits these values better.
+
 Open: the manual gives Tx_Ref_Trigger time mark + 1 NTU + 1 bit time
 (2002 us) as length of the basic cycle, the mean is 2001.12 us. A test
 with a long basic cycle (e.g. 100 ms) will show whether this is a constant
