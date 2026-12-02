@@ -444,6 +444,39 @@ CSM = 2, no TT errors.
   period of 2000.12 us gives 2000 us in 88 % and 2001 us in 12 % of the
   cycles.
 
+## TTCAN function tests with a CAN_BCM time master
+
+The time master is emulated with CAN_BCM on FDCAN2 (`m_can`,
+`scripts/tools/bcm.py`): the M_TTCAN runs as time slave or backup time
+master without a second TTCAN node.
+
+### Level 1 time slave
+
+`scripts/tt-10-slave.sh`: CAN_BCM sends `100#00` every 2 ms, the M_TTCAN
+(time slave, TTOCF.TM = 0) sends `200` at cycle time 200 in every basic
+cycle, Watch_Trigger at 1400. After 5 s the BCM is stopped.
+
+| Check | Result |
+| ----- | ------ |
+| TTOST while the BCM runs | `el=S0 ms=slave sys=in_schedule`, SBC = SMC, CSM = 2 |
+| frames per basic cycle | 2438 of 2438 reference messages followed by exactly one `200` |
+| end of `100` → end of `200` | 516 us: 684, 517 us: 129, 518 us: 1348, 519 us: 277 (the same as with the M_TTCAN as time master) |
+| period of the BCM reference message | mean 2042.3 us, min 2016 us, max 2162 us (two peaks at ~2030 and ~2074 us) |
+| after the BCM stopped | Watch_Trigger reached: TTIR.WT, `el=S3 ms=master_off sys=out_of_sync`, no more frames from the M_TTCAN |
+
+* The time slave synchronizes to the reference messages of the CAN_BCM
+  and keeps its schedule relative to each reference message: the offset
+  of `200` is independent of the period jitter of the BCM (cycle time
+  restarts with every reference message).
+* **CAN_BCM period drift**: `bcm_tx_timeout_handler()` sets the next
+  expiry to `ktime_get() + ival` (`bcm_tx_set_expiry()`), i.e. relative
+  to the time of the callback, after the transmission. The latency of the
+  soft hrtimer (`HRTIMER_MODE_ABS_SOFT`) and the transmission path add up
+  in every period: 2042 us instead of 2000 us on the DK1 (+2.1 %). With
+  `hrtimer_forward()` on the previous expiry the mean period would be
+  exact (the latency would remain as jitter). Candidate for the CAN_BCM
+  improvements.
+
 ## Test results after step 8 (event-driven mode)
 
 Regression test of the event-driven mode after the removal of the sysfs
