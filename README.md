@@ -583,6 +583,13 @@ With `LDSDL=7` (SDL 4096 = 3.1 %):
 | period of the CAN_BCM reference message | mean 2047.97 us, min 1858 us, max 2232 us, 77 of 2433 outside +-20 us |
 | after the BCM stopped | GTE, ELC, WT: S3 |
 
+Control run `REF=disc` (Disc_Bit = 1 in every reference message,
+Master_Ref_Mark 0, LDSDL = 0): GTD with every reference message, WT and S3
+after 3 basic cycles (SMC 3), no frame `200` at all (Tx event counter 0).
+A Disc_Bit in every reference message prevents the synchronization of
+the Level 2 slave: the Disc_Bit is meant for single global time
+discontinuities (e.g. a preset via TTGTP) only.
+
 The Level 2 time slave works with the CAN_BCM time master when the
 Master_Ref_Mark is consistent and the synchronization deviation limit
 is set to the maximum. `tt-12-gap.sh` uses this setup now.
