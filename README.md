@@ -186,6 +186,26 @@ Interrupt handling:
 * CAN state changes with `can_change_state()`, bus-off and restart with
   `can_bus_off()` and the CAN core restart (`restart-ms`).
 
+## Test results after step 8 (event-driven mode)
+
+Regression test of the event-driven mode after the removal of the sysfs
+interface and the runtime configuration (message RAM layout defined by
+the driver, configuration written at start). FDCAN1 with `mttcan`
+(`can1`), FDCAN2 with mainline `m_can` (`can0`), 500 kbit/s / 2 Mbit/s.
+
+| Test | Result |
+| ---- | ------ |
+| probe, debugfs directory, `mode` = `event` | ok |
+| message RAM layout (SIDFC, XIDFC, RXF0C, RXESC, TXEFC, TXBC, TXESC, TTTMC, TTOCF) | ok: as documented in API.md |
+| `canfdtest -g -l 1000` classic CAN | ok, RX/TX +1049 packets / 8392 bytes each (`canfdtest` keeps up to 50 frames in flight) |
+| `canfdtest -g -d -b -l 1000` CAN FD with BRS, 8 bytes | ok, RX/TX +1049 packets / 8392 bytes each |
+| `canfdtest -g -d -b -s 64 -l 1000` CAN FD with BRS, 64 bytes | ok, RX/TX +1049 packets / 67136 bytes each |
+
+Found and fixed during the test: the CAN core calls `do_set_bittiming()`
+at `ip link set ... bitrate` while the interface is down. Without the
+configuration mode set at probe time the NBTP write failed. The bit timing
+is now written at start only (as in `m_can`).
+
 ## Test results after step 6
 
 Same setup as below (step 5), driver after the rework of step 6
@@ -220,8 +240,8 @@ Notes:
   passive (ISO 11898-1). Two transmitters with the same CAN ID and
   different data are a reliable way to get the transmitter with the
   first recessive data bit into bus-off.
-* Not repeated after step 6: `canfdtest -d -b` (CAN FD) and the full bus
-  load test with the final statistics fixes.
+* Not repeated after step 6: the full bus load test with the final
+  statistics fixes (`canfdtest -d -b` was repeated after step 8).
 
 ## Test results (step 5)
 
