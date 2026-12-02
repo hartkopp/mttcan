@@ -11,6 +11,10 @@
 #         Master_Ref_Mark + 1024 per frame (wraps at 65536 after 64 frames)
 #   disc  Disc_Bit = 1, Master_Ref_Mark = 0 every 2 ms (as in tt-12)
 #
+# LDSDL: synchronization deviation limit SDL = 2^(LDSDL + 5) in units of
+# TURNA.NAV (NC = 0x1ffe0 = 131040 at NTU = bit time): LDSDL=0 (default)
+# 32 = 244 ppm, LDSDL=7 4096 = 3.1 % (the maximum).
+#
 # GEN=1: external event-synchronized operation (TTOCF.GEN, as in tt-12,
 # with Watch_Trigger_Gap at 0xff00), default GEN=0. The M_TTCAN sends 200
 # at 200 in every basic cycle. After RUN s (default 5) the BCM stops.
@@ -24,6 +28,7 @@ USER_FRAMES=${FRAMES:-}
 
 REF=${REF:-mrm}
 GEN=${GEN:-0}
+LDSDL=${LDSDL:-0}
 RUN=${RUN:-5}
 FRAMES=${USER_FRAMES:-100000}
 
@@ -31,7 +36,7 @@ down
 reset_config
 echo level2 > $D/mode
 echo "sid=0x100" > $D/cfg/TTRMC		# reference message ID 0x100
-echo "tm=0 gen=$GEN" > $D/cfg/TTOCF	# time slave
+echo "tm=0 gen=$GEN ldsdl=$LDSDL" > $D/cfg/TTOCF	# time slave
 echo "ccm=0 entt=1" > $D/cfg/TTMLM	# 1 Tx_Trigger per matrix cycle
 
 trig 00 "tm=200 type=tx_continuous mnr=1"
@@ -69,7 +74,7 @@ snap "1 s after up"
 
 ( sleep $RUN; bcm_stop; sleep 0.5; snap "BCM stopped" ) &
 
-EXTRA=$SNAPLOG record tt-14-level2-$REF-gen$GEN
+EXTRA=$SNAPLOG record tt-14-level2-$REF-gen$GEN-ldsdl$LDSDL
 add_result pattern.txt "$TOOLS/pattern.sh" "$RESULT_DIR/candump.log" "$P2" 100
 add_result dmesg-mttcan.txt sh -c "dmesg | grep mttcan | tail -20"
 cat $SNAPLOG

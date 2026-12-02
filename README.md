@@ -556,6 +556,23 @@ reference messages with Disc_Bit = 1 do not complete the
 synchronization. `scripts/tt-14-level2.sh` compares reference messages
 with a consistent Master_Ref_Mark (Disc_Bit = 0) and with Disc_Bit = 1.
 
+`tt-14-level2.sh` with `REF=mrm` (Disc_Bit = 0, Master_Ref_Mark + 1024
+per reference message every 2.048 ms), LDSDL = 0:
+
+| Check | Result |
+| ----- | ------ |
+| synchronization | `sys=in_schedule`, 4 frames `200` sent (Tx event counter 4), SMC 5 |
+| then | TTIR.GTE (global time error: synchronization deviation SD > SDL) while `in_schedule`, followed by ELC and WT: `el=S3 ms=master_off sys=out_of_sync`, QCS = 0 |
+| period of the CAN_BCM reference message | mean 2047.97 us, min 1094 us, max 2999 us, 72 of 2430 outside +-20 us |
+
+The Level 2 slave synchronizes to a consistent Master_Ref_Mark and sends
+in its schedule. It compares the length of each basic cycle in local time
+and in global time: with LDSDL = 0 the limit SDL is 32 of
+NC = 131040 (244 ppm, 0.5 us per 2 ms), far below the jitter of the
+software time master. In both runs (Disc_Bit = 1: GTD, consistent
+Master_Ref_Mark: GTE) the Watch_Trigger was reached a few ms after the
+drift compensation was suspended (QCS = 0). Next: `LDSDL=7` (SDL 3.1 %).
+
 ## Test results after step 8 (event-driven mode)
 
 Regression test of the event-driven mode after the removal of the sysfs
