@@ -1,8 +1,8 @@
 # Test scripts
 
 Scripts for the TTCAN experiments with the `mttcan` driver on the
-STM32MP157A-DK1 (FDCAN1 = `mttcan`, FDCAN2 = `m_can`) and for the
-evaluation with the PEAK PCAN-USB Pro FD on the PC. The configuration is
+STM32MP157A-DK1 (FDCAN1 = `mttcan`, FDCAN2 = `m_can`, PEAK PCAN-USB Pro
+FD as observer with hardware timestamps). The configuration is
 done via debugfs (see [../API.md](../API.md)), the results are collected
 in [../README.md](../README.md).
 
@@ -15,39 +15,76 @@ cd mttcan/scripts
 ```
 
 Update: `git pull` in the clone. The scripts need root access (debugfs,
-`ip link`) and find the interface names themselves (via the platform
-devices `4400e000.can` and `4400f000.can`).
+`ip link`) and a current can-utils (`candump -H -T -f`). They find the
+interface names themselves (platform devices `4400e000.can` and
+`4400f000.can`, driver `peak_usb`).
 
 Each script takes the `mttcan` interface down, resets the complete
 configuration to the driver defaults, writes the configuration of the
-test, brings FDCAN2 and FDCAN1 up and shows the TT status.
+test, brings FDCAN2, the PEAK channels and FDCAN1 up, shows the TT status
+and records the bus traffic (see below).
 
 | Script | Test |
 | ------ | ---- |
-| `event.sh` | back to event-driven operation with the default configuration |
+| `event.sh` | back to event-driven operation with the default configuration (no recording) |
 | `tt-01-ref.sh` | Level 1 time master, reference message `100` every 1000 NTU |
 | `tt-02-tx-window.sh [single]` | additionally `200` from Tx buffer 1 at 200 (exclusive window, continuous or single) |
 | `tt-03-two-tx.sh` | `200` at 200 and `201` at 400 (two consecutive exclusive windows) |
-| `tt-04-arbitration.sh` | `200` in an arbitrating window at 200, event traffic from FDCAN2 with `cangen` |
+| `tt-04-arbitration.sh` | `200` in an arbitrating window at 200, optional event traffic from FDCAN2 during the recording: `CANGEN="-g 0.5 -I 150 -L 8 -D i" ./tt-04-arbitration.sh` |
 
-Environment variables: `BITRATE` (default 500000), `FD=1` with
-`DBITRATE` (default 2000000) for CAN FD. At 500 kbit/s 1 NTU = 1 bit
-time = 2 us.
+Environment variables:
 
-`common.sh` contains the helpers (`down`, `up`, `up_peer`,
-`reset_config`, `trig`, `txbuf`, `show`, `show_triggers`). It can also
-be used interactively: `. ./common.sh`, then e.g. `show`.
+| Variable | Default | Meaning |
+| -------- | ------- | ------- |
+| `BITRATE` | 500000 | nominal bitrate (at 500 kbit/s 1 NTU = 1 bit time = 2 us) |
+| `FD`, `DBITRATE` | 0, 2000000 | `FD=1`: CAN FD with data bitrate `DBITRATE` |
+| `FRAMES` | 5000 | number of frames recorded with the PEAK adapter |
+| `RESULTS` | `../results` | directory for the results |
 
-## On the PC (`pc/`)
+`common.sh` contains the helpers (`down`, `up`, `up_peer`, `up_peak`,
+`reset_config`, `trig`, `txbuf`, `show`, `show_triggers`,
+`dump_config`, `record`). It can also be used interactively in the
+`scripts` directory: `. ./common.sh`, then e.g. `show`.
+
+## Recording with the PEAK adapter
+
+A PEAK PCAN-USB (Pro FD) with two channels connected to the DK1 is found
+via its driver (`peak_usb`). Both channels are brought up with the same
+bitrate (they acknowledge the frames), the second channel records with
+hardware timestamps:
+
+```
+candump -H -T 2000 -n $FRAMES -f candump.log <peak2>,0:0,#FFFFFFFF
+```
+
+(all frames and error frames, end after `FRAMES` frames or 2 s without
+traffic). The PEAK hardware timestamps are taken at the end of the frame
+with 1 us resolution.
+
+Each run creates `results/<test>-<date>-<time>/` and the archive
+`results/<test>-<date>-<time>.tar.gz` with:
+
+| File | Content |
+| ---- | ------- |
+| `config.txt` | test, date, kernel, interfaces, mode, `cfg/`, trigger list, Tx buffers, filters |
+| `candump.log` | recorded frames (`candump -l` format, hardware timestamps) |
+| `summary.txt` | offsets of all frames to the preceding reference message, period of the reference message (`tools/offsets.sh`) |
+| `status.txt`, `status-full.txt` | TT status and TT interrupt counters after the recording |
+| `regs.txt`, `txbuf.txt` | registers, Tx buffers (content, state, Tx event counter) |
+| `links.txt` | `ip -s -d link` of all CAN interfaces |
+| `dmesg.txt` | last kernel messages |
+
+The `.tar.gz` can be uploaded for the evaluation. `results/` is not part
+of the git repository.
+
+## Evaluation tools (`tools/`)
+
+They work on the DK1 and on the PC.
 
 | Script | Function |
 | ------ | -------- |
-| `period.sh <if> [ID] [count]` | histogram of the period of a CAN ID with the PEAK hardware timestamps, e.g. `pc/period.sh car11 100 5000` |
+| `period.sh <if> [ID] [count]` | histogram of the period of a CAN ID with the PEAK hardware timestamps, e.g. `tools/period.sh can3 100 5000` |
 | `offsets.sh <log> [if] [ref ID]` | offsets of all frames relative to the preceding reference message and period histogram from a `candump -H -l` log file |
-
-Log files for the evaluation: `candump -H -l any,0:0,#FFFFFFFF`
-(log file with all frames and error frames). The PEAK hardware
-timestamps are taken at the end of the frame.
 
 ---
 

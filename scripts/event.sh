@@ -6,5 +6,6 @@
 down
 reset_config
 up_peer
+up_peak
 up
 show

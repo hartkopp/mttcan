@@ -18,6 +18,8 @@ trig 01 "tm=1100 type=watch"
 
 show_triggers
 up_peer
+up_peak
 up
 sleep 1
 show
+record tt-01-ref

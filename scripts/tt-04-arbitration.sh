@@ -6,9 +6,9 @@
 # of other nodes (CAN arbitration). A lost arbitration or a disturbance is
 # repeated at the next matching Tx_Trigger, the MSC is not updated.
 #
-# Event traffic from FDCAN2 (m_can), e.g.:
-#   cangen <m_can> -g 0.5 -I 150 -L 8 -D i   (higher priority than 0x200)
-#   cangen <m_can> -g 0.5 -I 300 -L 8 -D i   (lower priority than 0x200)
+# Event traffic from FDCAN2 (m_can) during the recording with CANGEN:
+#   CANGEN="-g 0.5 -I 150 -L 8 -D i" ./tt-04-arbitration.sh  (higher priority than 0x200)
+#   CANGEN="-g 0.5 -I 300 -L 8 -D i" ./tt-04-arbitration.sh  (lower priority than 0x200)
 
 . "$(dirname "$0")/common.sh"
 
@@ -29,8 +29,17 @@ txbuf 01 "200#1122334455667788 add"
 
 show_triggers
 up_peer
+up_peak
 up
 sleep 1
 show
 cat $D/txbuf/01
-echo "event traffic: cangen $C -g 0.5 -I 150 -L 8 -D i"
+
+# optional event traffic from FDCAN2 during the recording:
+# CANGEN="-g 0.5 -I 150 -L 8 -D i" ./tt-04-arbitration.sh
+if [ -n "$CANGEN" ] && [ -n "$C" ]; then
+	cangen "$C" $CANGEN &
+	CGPID=$!
+	trap 'kill $CGPID 2>/dev/null' EXIT
+fi
+record tt-04-arbitration

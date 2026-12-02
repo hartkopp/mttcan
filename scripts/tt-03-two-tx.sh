@@ -27,6 +27,8 @@ txbuf 02 "201#0102030405060708 add"
 
 show_triggers
 up_peer
+up_peak
 up
 sleep 1
 show
+record tt-03-two-tx

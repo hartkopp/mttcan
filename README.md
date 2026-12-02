@@ -134,7 +134,7 @@ Software: Debian trixie with a mainline kernel as described in
 | `doc/mttcan_users_manual_v330-2.pdf` | Bosch M_TTCAN user's manual, revision 3.3.0 |
 | `doc/rm0436-stm32mp157-advanced-armbased-32bit-mpus-stmicroelectronics.pdf` | STMicroelectronics RM0436 Rev 7, STM32MP157 reference manual (FDCAN: chapter 59, TTCAN integration: Table 444/446, FDCAN_TTTS) |
 | `patches/` | The patch series for the Linux kernel (driver patches only) |
-| [scripts/](scripts/README.md) | Test scripts for the DK1 (TT configurations via debugfs) and evaluation scripts for the PC |
+| [scripts/](scripts/README.md) | Test scripts for the DK1 (TT configurations via debugfs, recording with the PEAK adapter) and evaluation tools |
 | [TTCAN.md](TTCAN.md) | TTCAN use cases and what the M_TTCAN controller can generate and process |
 | [API.md](API.md) | The debugfs interface of this project |
 | [API_NV.md](API_NV.md) | The NVIDIA sysfs/device tree interface, its problems and why it was removed |

@@ -36,7 +36,9 @@ fi
 
 show_triggers
 up_peer
+up_peak
 up
 sleep 1
 show
 cat $D/txbuf/01
+record "tt-02-tx-window-${TYPE#tx_}"

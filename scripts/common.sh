@@ -4,12 +4,19 @@
 #   BITRATE   nominal bitrate (default 500000)
 #   FD        1: CAN FD with DBITRATE (default: classic CAN)
 #   DBITRATE  data bitrate for FD=1 (default 2000000)
+#   FRAMES    number of frames recorded with the PEAK adapter (default 5000)
+#   RESULTS   directory for the results (default ../results)
 
 set -e
 
 BITRATE=${BITRATE:-500000}
 DBITRATE=${DBITRATE:-2000000}
 FD=${FD:-0}
+FRAMES=${FRAMES:-5000}
+
+SCRIPTS=$(cd "$(dirname "$0")" && pwd)
+TOOLS=$SCRIPTS/tools
+RESULTS=${RESULTS:-$SCRIPTS/../results}
 
 D=/sys/kernel/debug/mttcan/4400e000.can
 M=$(ls /sys/bus/platform/devices/4400e000.can/net/ 2>/dev/null || true)
@@ -20,7 +27,17 @@ if [ ! -d "$D" ] || [ -z "$M" ]; then
 	exit 1
 fi
 
-echo "mttcan=$M m_can=${C:-none} bitrate=$BITRATE fd=$FD"
+# PEAK PCAN-USB (Pro FD) channels: observer with hardware timestamps
+P1=
+P2=
+for n in /sys/class/net/*; do
+	drv=$(readlink -f "$n/device/driver" 2>/dev/null || true)
+	if [ "${drv##*/}" = peak_usb ]; then
+		if [ -z "$P1" ]; then P1=${n##*/}; elif [ -z "$P2" ]; then P2=${n##*/}; fi
+	fi
+done
+
+echo "mttcan=$M m_can=${C:-none} peak=${P1:-none} ${P2:-} bitrate=$BITRATE fd=$FD"
 
 if [ "$FD" = 1 ]; then
 	CANOPTS="bitrate $BITRATE dbitrate $DBITRATE fd on"
@@ -42,6 +59,14 @@ up_peer() {
 	[ -n "$C" ] || return 0
 	ip link set "$C" down
 	ip link set "$C" up type can $CANOPTS restart-ms 100
+}
+
+# PEAK channels on the bus (acknowledge, hardware timestamps)
+up_peak() {
+	for p in $P1 $P2; do
+		ip link set "$p" down
+		ip link set "$p" up type can $CANOPTS
+	done
 }
 
 # reset the complete configuration to the driver defaults (interface down)
@@ -90,4 +115,76 @@ show_triggers() {
 		*) echo "$i: $t" ;;
 		esac
 	done
+}
+
+# show the configuration (mode, cfg/, triggers, Tx buffers, filters)
+dump_config() {
+	echo "mode: $(cat $D/mode)"
+	for f in $D/cfg/*; do echo "${f##*/}: $(cat $f)"; done
+	echo "triggers:"
+	show_triggers
+	echo "Tx buffers:"
+	for i in $(seq -w 0 31); do
+		t=$(head -1 $D/txbuf/$i)
+		[ "$t" = "-" ] || echo "$i: $t"
+	done
+	echo "filters:"
+	for i in $(seq -w 0 15); do
+		for t in std xtd; do
+			f=$(cat $D/filter/$t/$i)
+			case "$f" in
+			*"raw=0x00000000"|*"raw=0x00000000,0x00000000") ;;
+			*) echo "$t/$i: $f" ;;
+			esac
+		done
+	done
+}
+
+# reference message ID from TTRMC as printed by candump (e.g. 100)
+ref_id() {
+	sid=$(sed -n 's/.* sid=0x\([0-9a-f]*\) .*/\1/p' $D/cfg/TTRMC)
+	printf "%03X" "0x${sid:-100}"
+}
+
+# record <name>: record FRAMES frames with the second PEAK channel (hardware
+# timestamps), save configuration, status, registers and statistics, run
+# the offset evaluation and pack everything into <RESULTS>/<name>-<time>.tar.gz
+record() {
+	name=$1
+	if [ -z "$P2" ]; then
+		echo "no PEAK adapter with two channels found, nothing recorded"
+		return 0
+	fi
+
+	dir=$RESULTS/$name-$(date +%Y%m%d-%H%M%S)
+	mkdir -p "$dir"
+
+	{
+		echo "test: $name"
+		echo "date: $(date)"
+		echo "kernel: $(uname -r)"
+		echo "mttcan=$M m_can=${C:-none} peak=$P1 $P2"
+		echo "can options: $CANOPTS"
+		echo
+		dump_config
+	} > "$dir/config.txt"
+
+	echo "recording $FRAMES frames on $P2 ..."
+	candump -H -T 2000 -n "$FRAMES" -f "$dir/candump.log" "$P2,0:0,#FFFFFFFF" || true
+
+	show > "$dir/status.txt"
+	cat $D/status > "$dir/status-full.txt"
+	cat $D/regs > "$dir/regs.txt"
+	for i in $(seq -w 0 31); do
+		[ "$(head -1 $D/txbuf/$i)" = "-" ] || { echo "== $i"; cat $D/txbuf/$i; }
+	done > "$dir/txbuf.txt"
+	for i in $M $C $P1 $P2; do ip -s -d link show "$i"; done > "$dir/links.txt"
+	dmesg | tail -50 > "$dir/dmesg.txt"
+	"$TOOLS/offsets.sh" "$dir/candump.log" "$P2" "$(ref_id)" > "$dir/summary.txt"
+
+	tar -C "$RESULTS" -czf "$dir.tar.gz" "${dir##*/}"
+
+	echo "== summary"
+	cat "$dir/summary.txt"
+	echo "== result: $dir.tar.gz"
 }
