@@ -620,6 +620,43 @@ sends `200` at 200, Watch_Trigger at 1900 (3.8 ms), Watch_Trigger_Gap at
 * TTOST.GSI stays 0 in the time slave (manual 4.3: only set in time
   masters).
 
+### Potential time master: failover between CAN_BCM and M_TTCAN
+
+`scripts/tt-13-failover.sh`: CAN_BCM time master `100#00` every 2 ms
+(master priority 0), the M_TTCAN potential time master with reference
+message ID 0x101 (priority 1), Tx_Ref_Trigger at 1050, IRTO = 127,
+`200` at 200, Watch_Trigger at 1900. Phases of 4 s: BCM running, BCM
+stopped, BCM running again, BCM stopped again.
+
+| Phase | TTOST | Bus (per 0.5 s) |
+| ----- | ----- | --------------- |
+| A: BCM running | `ms=backup_master sys=in_schedule rto=127` | `100`: 250, `200`: 250 |
+| B: BCM stopped | `ms=current_master sys=in_schedule rto=0` | `101`: 238, `200`: 238 |
+| C: BCM running again | `ms=backup_master rto=127` | `100`: 250, `200`: 250 |
+| D: BCM stopped again | `ms=current_master` | `101`: 238, `200`: 238 |
+
+* Takeover: the first `101` follows the last `100` after 2354 us
+  (end of `200` + 1838 us): cycle time 1050 + IRTO 127 = 1177 NTU. As
+  current master the M_TTCAN uses its own time mark: period 2102 us
+  (1051 NTU), `200` 516-519 us after the reference message as before.
+* When the CAN_BCM sends again, the M_TTCAN becomes backup master with
+  the first `100` (higher priority) and synchronizes to it.
+* 4031 basic cycles `100#00: 200`, 3923 `101#00: 200`; 16 cycles
+  `100#00` and 2 cycles `101#00` without `200` at the switchovers:
+  a reference message received before cycle time 200 restarts the basic
+  cycle. These cycles are reported as Tx_Underflow (TXU 17, S1, ELC 12).
+* At the start of phase C the CAN_BCM frames came irregularly for about
+  45 ms: gaps of up to 16 ms without `100` (the M_TTCAN took over again
+  three times) and frames `100` back-to-back (116 us apart, i.e. queued
+  frames sent together). In this time the driver printed TT error
+  messages (`netdev_warn()` from the TT interrupt handler): the kernel
+  log timestamps of these lines are 5-6.5 ms apart, the time for ~60
+  characters on the serial console at 115200 baud. The synchronous
+  console output blocks the CPU and delays the CAN_BCM timer and the
+  `m_can` interrupts. The same probably happened in the first `tt-10`
+  run after the reboot (`can: raw protocol`). To be confirmed with
+  `dmesg -n 1` (console log level).
+
 ## Test results after step 8 (event-driven mode)
 
 Regression test of the event-driven mode after the removal of the sysfs
