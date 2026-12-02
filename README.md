@@ -290,6 +290,25 @@ Watch_Trigger at 1400, TXEW = 15, `cangen -g 5 -L 8` with ID 0x150 and
   TT node (second DK1): the event traffic of `cangen` is not
   synchronized to the schedule.
 
+### Level 1 time master, arbitrating window with periodic add requests
+
+As above with ID 0x150 (`cangen -g 5`), add request for Tx buffer 1 every
+10 ms (`ADDGAP=0.01`, effective ~18 ms because of the shell loop):
+
+| Check | Result |
+| ----- | ------ |
+| frames | 3341 reference messages, 377 frames `200`, 1282 frames `150` |
+| TTOST | `el=S0 in_schedule`, no TT errors |
+| end of reference message → end of `200` | 516-519 us: 373 (start at the beginning of the window), 531/534/535/542 us: 4 (start delayed by 7-13 NTU) |
+| basic cycles between two frames `200` | 7: 4, 8: 85, 9: 250, 10: 37 (follows the add requests) |
+| delayed reference messages | 152 of 3340 (4.6 %), max. 2248 us |
+
+The four frames with a delayed start show the Tx enable window
+(TXEW = 15, 16 NTU): the bus was occupied by a frame `150` at the time
+mark 200, the frame `200` started after it within the Tx enable window.
+A frame that cannot start within the window is sent at the next
+matching Tx_Trigger.
+
 Repeated with `scripts/tt-01-ref.sh` (PEAK adapter on the DK1, 5000
 frames): period 2000 us: 4401, 2001 us: 598 (mean 2000.12 us), TTOST
 `el=S0 ms=current_master sys=in_schedule`, no TT errors. The later
