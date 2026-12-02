@@ -57,7 +57,7 @@ commits on top of an unmodified import of the NVIDIA sources.
 | 6 | Remove the NVIDIA HAL (see [Driver structure](#driver-structure-after-step-6) and [API_NV.md](API_NV.md), H - N): Tegra support removed, flat source directory, `can_rx_offload` instead of the HAL message lists, CAN core state handling and bus-off restart, bit timing constants of `m_can`, TT interrupts on interrupt line 1, HAL controller struct merged into `mttcan_priv` | done, tested (see [Test results after step 6](#test-results-after-step-6)) |
 | 7 | NVIDIA sysfs interface: removed instead of fixed, operating mode and message RAM layout at runtime instead of device tree properties (reasons: see the end of [API_NV.md](API_NV.md)) | done (not tested on hardware yet) |
 | 8 | New debugfs interface for diagnosis and full TT control (see [API.md](API.md)) | done (not tested on hardware yet) |
-| 9 | Test scripts/programs for the TT features | open |
+| 9 | Test scripts/programs for the TT features (see [scripts/](scripts/README.md)) | in progress |
 | 10 | Try out the TTCAN features: Level 1, Level 0/2 (global time), gaps, clock synchronisation | in progress: Level 1 time master with reference message and exclusive time window ok (see [TTCAN test results](#ttcan-test-results)) |
 
 The working driver from step 5 is the reference for the larger rework in
@@ -134,6 +134,7 @@ Software: Debian trixie with a mainline kernel as described in
 | `doc/mttcan_users_manual_v330-2.pdf` | Bosch M_TTCAN user's manual, revision 3.3.0 |
 | `doc/rm0436-stm32mp157-advanced-armbased-32bit-mpus-stmicroelectronics.pdf` | STMicroelectronics RM0436 Rev 7, STM32MP157 reference manual (FDCAN: chapter 59, TTCAN integration: Table 444/446, FDCAN_TTTS) |
 | `patches/` | The patch series for the Linux kernel (driver patches only) |
+| [scripts/](scripts/README.md) | Test scripts for the DK1 (TT configurations via debugfs) and evaluation scripts for the PC |
 | [TTCAN.md](TTCAN.md) | TTCAN use cases and what the M_TTCAN controller can generate and process |
 | [API.md](API.md) | The debugfs interface of this project |
 | [API_NV.md](API_NV.md) | The NVIDIA sysfs/device tree interface, its problems and why it was removed |
