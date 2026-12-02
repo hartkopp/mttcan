@@ -140,23 +140,24 @@ TT interrupts and TTOST are only reported in the kernel log
 
 ## Problems and fixes
 
-Status: **open** = identified, fix not implemented yet.
+Status: **open** = identified, fix not implemented yet. **removed** = not
+fixed, the sysfs interface has been removed (see the end of this document).
 
 ### Problems in the sysfs interface
 
 | # | Attribute / area | Problem | Fix | Status |
 | - | ---------------- | ------- | --- | ------ |
-| 1 | `cccr_init_txbar` | `sscanf(buf, "%s txbar=%d", str, ...)` into `char str[32]` without field width: **stack buffer overflow** with a long input string (security issue) | use a field width (`%31s`) or parse `set`/`reset` with `sysfs_streq()`/`strncmp()` | open |
-| 2 | `txbar`, `cccr_init_txbar` | `(1UL << txbar) - 1` with `txbar = 32` is undefined behaviour on 32 bit systems (ARM32: `unsigned long` is 32 bit) | `GENMASK(txbar - 1, 0)` with special case 0, or 64 bit arithmetic | open |
-| 3 | `trigger_mem` | the return value of `ttcan_set_trigger_mem()` is ignored: an invalid element (e.g. `cc` > 127) is reported as success and the element counter is incremented anyway | check the return value, return `-EINVAL` | open |
-| 4 | `ttmlm` | the return value of `ttcan_set_matrix_limits()` is ignored: invalid values are reported as success | check the return value, return `-EINVAL` | open |
-| 5 | `ttocf` | the usage text says `om=0..4`, but OM is a 2 bit field (0..3). There are no range checks: out of range values are silently masked into the register fields | range checks for all fields, correct usage text | open |
-| 6 | `tttmc` | `tme` is only limited to 64, not to the number of trigger memory elements allocated in the message RAM (`mram-params[8]`): the trigger memory can overlap other message RAM sections | limit to the allocated number of elements | open |
-| 7 | `std_filter`, `xtd_filter`, `trigger_mem` | `idx` is an `int` parsed with `%u`: `idx=4294967295` becomes -1, passes the range checks and leads to an **out-of-bounds write** in front of the element array (message RAM and shadow buffer). Since the ARM32 build fix, `array_index_nospec()` limits the index to 0, so element 0 is overwritten instead | use `unsigned int` and an explicit "not given" flag, reject invalid indices | open |
+| 1 | `cccr_init_txbar` | `sscanf(buf, "%s txbar=%d", str, ...)` into `char str[32]` without field width: **stack buffer overflow** with a long input string (security issue) | use a field width (`%31s`) or parse `set`/`reset` with `sysfs_streq()`/`strncmp()` | removed |
+| 2 | `txbar`, `cccr_init_txbar` | `(1UL << txbar) - 1` with `txbar = 32` is undefined behaviour on 32 bit systems (ARM32: `unsigned long` is 32 bit) | `GENMASK(txbar - 1, 0)` with special case 0, or 64 bit arithmetic | removed |
+| 3 | `trigger_mem` | the return value of `ttcan_set_trigger_mem()` is ignored: an invalid element (e.g. `cc` > 127) is reported as success and the element counter is incremented anyway | check the return value, return `-EINVAL` | removed |
+| 4 | `ttmlm` | the return value of `ttcan_set_matrix_limits()` is ignored: invalid values are reported as success | check the return value, return `-EINVAL` | removed |
+| 5 | `ttocf` | the usage text says `om=0..4`, but OM is a 2 bit field (0..3). There are no range checks: out of range values are silently masked into the register fields | range checks for all fields, correct usage text | removed |
+| 6 | `tttmc` | `tme` is only limited to 64, not to the number of trigger memory elements allocated in the message RAM (`mram-params[8]`): the trigger memory can overlap other message RAM sections | limit to the allocated number of elements | removed |
+| 7 | `std_filter`, `xtd_filter`, `trigger_mem` | `idx` is an `int` parsed with `%u`: `idx=4294967295` becomes -1, passes the range checks and leads to an **out-of-bounds write** in front of the element array (message RAM and shadow buffer). Since the ARM32 build fix, `array_index_nospec()` limits the index to 0, so element 0 is overwritten instead | use `unsigned int` and an explicit "not given" flag, reject invalid indices | removed |
 | 8 | `std_filter`, `xtd_filter`, `trigger_mem` | `spec_bar()` is arm64 inline assembly (`ALTERNATIVE`, `SB_BARRIER_INSN`) and does not build on ARM32 | `array_index_nospec()` | done |
-| 9 | `tdc_offset` | no range check (TDCO is 7 bit), no check of the interface state | range check; take effect at the next bittiming configuration | open |
-| 10 | `txbar` | read returns "Not implemented" | return TXBRP | open |
-| 11 | `xidam` | written as decimal (`%u`), shown as hex | accept hex input | open |
+| 9 | `tdc_offset` | no range check (TDCO is 7 bit), no check of the interface state | range check; take effect at the next bittiming configuration | removed |
+| 10 | `txbar` | read returns "Not implemented" | return TXBRP | removed |
+| 11 | `xidam` | written as decimal (`%u`), shown as hex | accept hex input | removed |
 
 **Correction:** an earlier analysis considered `mnr=0..31` in the
 `trigger_mem` usage text a bug, because MNR is a 7 bit field. The M_TTCAN
@@ -201,6 +202,117 @@ GCC 13.3):
 
 Result: the driver builds without warnings (`W=1`) for ARM32 and links
 to `mttcan.ko`.
+
+## Removal of the sysfs interface
+
+The NVIDIA sysfs interface has been **removed** instead of fixed. Its
+functions are replaced by the debugfs interface described in
+[API.md](API.md). The problems #1 to #11 above have not been fixed
+individually, they disappeared together with the interface.
+
+### Further problems found before the removal
+
+| # | Attribute / area | Problem |
+| - | ---------------- | ------- |
+| 12 | `tdc_offset` | the offset is stored in the driver but **never written to TDCR.TDCO**. A value != 0 only sets DBTP.TDC, so the transmitter delay compensation runs with offset 0 |
+| 13 | `trigger_mem` (resume) | `ttcan_prog_trigger_mem()` restores the trigger memory from the shadow buffer with the byte offset `idx` instead of `idx * 8` and writes the same word into both words of the element: after a resume the trigger memory is corrupted |
+| 14 | all attributes | the attribute group is created with `sysfs_create_group()` **after** `register_candev()`: udev sees the device before the attributes exist (the attributes belong into `dev->sysfs_groups` before the registration) |
+| 15 | "down only" attributes | the check `ndev->flags & IFF_UP` is done without `rtnl_lock()`: a concurrent `ip link set up` can start the controller while the configuration is written |
+| 16 | `std_filter`, `xtd_filter`, `trigger_mem` | elements can only be appended or overwritten. There is no way to delete elements or to reset the element counters (`std_fltr_size`, `xtd_fltr_size`, `tt_mem_elements`) other than unloading the driver |
+| 17 | all attributes | errors in the input are reported with `pr_err()` usage texts in the kernel log instead of only returning an error code |
+
+### Why removing instead of fixing
+
+* **Security:** the interface contains a stack buffer overflow (#1) and
+  an out-of-bounds write with a user supplied index (#7). Both can be
+  fixed, but they show that every string parser in the driver is a risk.
+* **Incomplete:** half of the TT registers are missing (D), the
+  frame → Tx buffer mapping does not exist (A), TURCF is fixed (C) and
+  the TT status is only visible in the kernel log. Fixing the existing
+  attributes would not make the TT functions usable.
+* **Not upstreamable:** sysfs attributes are a stable ABI with "one value
+  per attribute" (Documentation/filesystems/sysfs.rst). Attributes with
+  `key=value` lists, element lists and commands in the network device
+  directory would never be accepted in mainline. For an experimental
+  interface that will change while we learn how the hardware behaves,
+  debugfs (explicitly no ABI) is the right place.
+* **Duplicate work:** a fixed sysfs interface and a new debugfs interface
+  would access the same registers. Two interfaces mean two parsers, two
+  sets of range checks and two documentations.
+
+Everything the sysfs interface could do is available in debugfs, including
+the filter configuration (`std_filter`, `xtd_filter`, `gfc_filter`,
+`xidam`), which is needed for `Rx_Trigger` elements (the MNR of an
+`Rx_Trigger` is a filter element index). `tdc_offset` is not taken over:
+the transmitter delay compensation belongs to the netlink bittiming
+configuration (`tdco`, `tdcv`, `tdcf` in `ip link`), as in the mainline
+M_CAN driver (not implemented in the mttcan driver yet).
+
+## Runtime configuration instead of device tree properties
+
+The NVIDIA driver reads the operating mode and the message RAM layout from
+the device tree (`tt-param`, `tx-config`, `rx-config`, `mram-params`).
+This project moves away from that concept: the device tree only contains
+the hardware description (compatible, registers, message RAM region,
+clocks, interrupts, reset), the driver defines the message RAM layout, and
+the operating mode is selected at runtime via debugfs while the interface
+is down.
+
+### Reasons
+
+* **The device tree describes hardware, not configuration.** Whether a
+  node runs event-driven or as TTCAN time master, and how many Rx FIFO
+  elements are used, is a decision of the user, not a property of the
+  board. Properties like these (without vendor prefix, as raw number
+  arrays) would never pass a device tree binding review.
+* **Changing the mode needs a new DTB and a reboot.** The experiments
+  switch between event-driven mode, Level 1 master, Level 0/2 and back
+  many times. With the DT concept each switch means editing the DTS,
+  rebuilding and rebooting.
+* **The layout depends on the mode, not on the hardware.** In event-driven
+  mode a Tx FIFO is used (dedicated buffers and FIFO together are not
+  allowed because of errata 21), in TT mode there is no Tx FIFO but up to
+  32 dedicated Tx buffers and the trigger memory are needed
+  ([TTCAN.md](TTCAN.md), section 8). With the DT concept the layout must
+  be kept consistent with `tt-param` by hand: the NVIDIA reference
+  configuration `tx-config = <0 16 0 64>` together with `tt-param = <1 0>`
+  allows no TT transmission besides the reference message.
+* **No consistency checks.** The element offsets are always calculated
+  with 72 byte elements, independent of the data sizes in `rx-config` /
+  `tx-config`. An invalid data size (e.g. 40) silently becomes 8 bytes
+  (`get_dfs()` returns 0), and `tttmc` (sysfs) can set more trigger
+  elements than are allocated in the message RAM (#6).
+* **The configuration was split anyway.** The mode and the layout came
+  from the device tree, the TT parameters (TTRMC, TTOCF, TTMLM, trigger
+  memory) from sysfs at runtime. A TT setup always needed both. Now
+  everything is configured at runtime in one place.
+* **`tt_stop` is a debug feature**, not a hardware property.
+
+### What replaces it
+
+* The message RAM region of FDCAN1 (0x0000 - 0x13ff of the shared message
+  RAM) comes from the `message_ram` resource of the M_CAN binding.
+* The driver uses a fixed layout per mode with 64 byte data fields in all
+  Rx/Tx elements (CAN FD capable):
+
+  | Section | event-driven | time-triggered |
+  | ------- | ------------ | -------------- |
+  | 11 bit filters | 16 | 16 |
+  | 29 bit filters | 16 | 16 |
+  | Rx FIFO 0 | 32 | 24 |
+  | Tx event FIFO | 16 | 32 |
+  | Tx buffers | 16 element Tx FIFO | 32 dedicated Tx buffers |
+  | trigger memory | - | 64 elements |
+  | total | 3776 bytes | 4992 bytes (of 5120) |
+
+* The mode (`event`, `level0`, `level1`, `level2`), the TT configuration
+  registers, filters, trigger memory and the Tx buffer contents are set
+  via debugfs and written to the controller at `ip link set canX up`.
+  The TT operation starts directly with the interface (no separate start
+  command as with `cccr_init_txbar`).
+* `tt_stop` is available as debugfs file.
+
+See [API.md](API.md) for the details.
 
 ---
 
