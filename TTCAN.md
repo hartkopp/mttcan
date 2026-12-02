@@ -569,6 +569,16 @@ Consequences:
   TTOCN.ECS, TTGTP + TTOCN.SGT) the time master can lock the TTCAN
   global time to the PTP time, and with EVT2 the schedule phase can be
   locked to the PTP second (TTOCN.ESCN, section 10).
+- On the Linux side the ETH1 auxiliary snapshot 3 is available via the
+  PTP hardware clock of the stmmac driver as external timestamp
+  (`PTP_EXTTS`, index 3): `n_ext_ts` comes from ETH_MACHWF2R.AUXSNAPNUM
+  (4 inputs on the STM32MP15), `PTP_CLK_REQ_EXTTS` sets
+  ETH_MACACR.ATSEN3, the snapshots are reported as `PTP_CLOCK_EXTTS`
+  events (e.g. `testptp -d /dev/ptpX -i 3 -e 10`, or linuxptp
+  `ts2phc`). Limitations of stmmac: only one auxiliary snapshot input
+  can be enabled at a time, rising edge only. Not yet verified: whether
+  the short `tmp` pulse (one CAN clock period, about 42 ns at 24 MHz)
+  is captured reliably by the PTP trigger input.
 - The software alternatives remain usable without the signals:
   TTOCN.NIG/FGP for gaps, TTTMK/RTMI for time-triggered actions, the TT
   interrupts for the synchronization of the application.
