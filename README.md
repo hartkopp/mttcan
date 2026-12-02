@@ -335,8 +335,25 @@ measurement). The alternation 2000/2002 us starts about six basic cycles
 after the last 0x300, i.e. when MSC reaches 7 and the error level changes
 to S1. In S0 without Rx_Trigger the mean is 2000.12 us (see the long
 cycle test below): the basic cycle is exactly 1 us (24 CAN clocks, half
-an NTU) longer in this state. To be checked: with S1 from the start
-(no `cangen`), and whether the very first measurement was in S1 as well.
+an NTU) longer in this state.
+
+Repeated with `SENDFRAMES=0` (no 0x300, MSC 7 and S1 from the start,
+5000 frames): period 2000 us: 4400, 2001 us: 599, mean 2000.120 us in
+every window. S1 is not the cause of the longer basic cycle.
+
+The manual (4.4) gives Tx_Ref_Trigger time mark + 1 NTU + 1 CAN bit
+time as length of the basic cycle: the M_TTCAN reacts on the
+transmission request at the next sample point. The cycle time restarts
+at the sample point of the start of frame bit (Ref_Mark, captured with a
+3-bit fraction of the NTU = 6 CAN clocks). Assumption: the two stable
+states are cycles of 1000 NTU (request before the sample point, +3 CAN
+clocks on average from the 3-bit fraction) and cycles alternating
+between 1000 and 1001 NTU (request just at the sample point). Which one
+is taken depends on the phase of the sample points relative to the NTU
+counter, which is changed by the (re)synchronization on frames of other
+nodes: the alternation started right after the last 0x300 of `cangen`.
+Test: `scripts/tt-07-phase.sh` (single foreign frames, period per
+segment).
 
 Notes on the test setup:
 

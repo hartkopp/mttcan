@@ -33,6 +33,7 @@ and records the bus traffic (see below).
 | `tt-04-arbitration.sh` | `200` in an arbitrating window at 200, add request every `ADDGAP` s (default 0.01), optional event traffic from FDCAN2 during the recording: `CANGEN="-g 5 -I 150 -L 8 -D i" ./tt-04-arbitration.sh` |
 | `tt-05-rx-trigger.sh` | Rx_Trigger at 950 for filter element 0 (ID 0x300), FDCAN2 sends 0x300 every 1.5 ms for `SENDFRAMES` frames (default 1000) and stops: MSC from the message RAM logged every 0.2 s (`msc.log`), expected: MSC 0 while 0x300 is received, then rising to 7 (Scheduling_Error_1, S1); `SENDFRAMES=0`: no 0x300, S1 from the start |
 | `tt-06-long-cycle.sh [tm ...]` | reference message only with Tx_Ref_Trigger at `tm` (default: one run each for 999, 9999 and 49999, i.e. 2 ms, 20 ms, 100 ms at 500 kbit/s), `FRAMES` for ~`DURATION` s per run (default 60): is the deviation of the period constant or proportional to the cycle length? |
+| `tt-07-phase.sh` | reference message only (as `tt-01-ref.sh`), FDCAN2 sends `SINGLES` (default 20) single frames 0x300 with a random pause of 0.5-1.5 s: period of the reference message per segment between these frames (`segments.txt`): does a foreign frame switch between the states 2000.12 us and 2001.12 us? |
 
 Environment variables:
 
@@ -87,6 +88,7 @@ They work on the DK1 and on the PC.
 | Script | Function |
 | ------ | -------- |
 | `period.sh <if> [ID] [count]` | histogram of the period of a CAN ID with the PEAK hardware timestamps, e.g. `tools/period.sh can3 100 5000` |
+| `segments.sh <log> [if] [ref ID]` | period of the reference message (count, mean, histogram) per segment between other frames |
 | `offsets.sh <log> [if] [ref ID]` | offsets of all frames relative to the preceding reference message, period histogram and mean from a `candump -H -l` log file |
 
 ---
