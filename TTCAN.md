@@ -19,12 +19,14 @@ refer to this manual. The STM32MP15 specific parts refer to RM0436 Rev 7
 5. [Schedule: basic cycle, system matrix, time windows](#5-schedule-basic-cycle-system-matrix-time-windows)
 6. [Trigger memory](#6-trigger-memory)
 7. [Message handling](#7-message-handling)
-8. [Synchronization, master states and error levels](#8-synchronization-master-states-and-error-levels)
-9. [Gaps: event-synchronized time-triggered operation](#9-gaps-event-synchronized-time-triggered-operation)
-10. [Global time, clock calibration and external synchronization](#10-global-time-clock-calibration-and-external-synchronization)
-11. [Events, interrupts and hardware signals](#11-events-interrupts-and-hardware-signals)
-12. [Use cases](#12-use-cases)
-13. [What can be tested with our setup](#13-what-can-be-tested-with-our-setup)
+8. [Message RAM and registers: event-driven vs. TTCAN](#8-message-ram-and-registers-event-driven-vs-ttcan)
+9. [TTCAN and CAN FD](#9-ttcan-and-can-fd)
+10. [Synchronization, master states and error levels](#10-synchronization-master-states-and-error-levels)
+11. [Gaps: event-synchronized time-triggered operation](#11-gaps-event-synchronized-time-triggered-operation)
+12. [Global time, clock calibration and external synchronization](#12-global-time-clock-calibration-and-external-synchronization)
+13. [Events, interrupts and hardware signals](#13-events-interrupts-and-hardware-signals)
+14. [Use cases](#14-use-cases)
+15. [What can be tested with our setup](#15-what-can-be-tested-with-our-setup)
 
 ## 1. Idea
 
@@ -372,9 +374,152 @@ exclusive windows:
 - Rx: −1 if the expected message (filter element MNR) was received
   before the Rx_Trigger, +1 if not.
 
-The MSCs feed the TTCAN error levels (scheduling errors, section 8).
+The MSCs feed the TTCAN error levels (scheduling errors, section 10).
 
-## 8. Synchronization, master states and error levels
+## 8. Message RAM and registers: event-driven vs. TTCAN
+
+### Message RAM
+
+[2.4.1, 3.5, 4.7.3] The message RAM layout is configured by start
+addresses and element counts per section, in event-driven and in
+time-triggered operation. TTCAN adds the trigger memory and restricts
+the Tx section to dedicated Tx buffers:
+
+```
+ message RAM (32 bit words)          event-driven       TTCAN Level 1/2         TTCAN Level 0
+                                     (OM = 00)          (OM = 01/10)            (OM = 11)
+ SIDFC.FLSSA +--------------------+
+             | 11-bit filters     |  acceptance         acceptance filtering,   as event-driven
+             |   0..128 x 1 word  |  filtering          Rx_Trigger MNR = filter
+ XIDFC.FLESA +--------------------+                     element index (place
+             | 29-bit filters     |                     these filters first)
+             |   0..64 x 2 words  |
+ RXF0C.F0SA  +--------------------+
+             | Rx FIFO 0, 0..64   |  received frames    received frames         received frames
+ RXF1C.F1SA  | Rx FIFO 1, 0..64   |  (incl. reference   (incl. reference        (incl. reference
+ RXBC.RBSA   | Rx buffers, 0..64  |  messages if they   messages)               messages)
+             |   2..18 words each |  pass the filters)
+ TXEFC.EFSA  +--------------------+
+             | Tx event FIFO      |  Tx events          Tx events               Tx events
+             |   0..32 x 2 words  |
+ TXBC.TBSA   +--------------------+
+             | Tx buffers         |  dedicated buffers  dedicated buffers       dedicated buffer 0:
+             |   0..32            |  + Tx FIFO or       only (no FIFO/queue),   reference message,
+             |   2..18 words each |  Tx queue           referenced by the       + FIFO/queue
+             |                    |                     Tx_Triggers (MNR 0..31) for other frames
+ TTTMC.TMSA  +--------------------+
+             | trigger memory     |  unused             the TT schedule         unused
+             |   0..64 x 2 words  |                     of this node
+             +--------------------+
+```
+
+The order of the sections is free, the start addresses are word
+addresses. The element size of the Rx/Tx sections depends on the
+configured data field size (RXESC/TXESC: 8..64 bytes -> 4..18 words).
+The Bosch M_TTCAN can address up to 4480 words per controller; on the
+STM32MP15 FDCAN1 and FDCAN2 share one 10 Kbyte message RAM (2560 words,
+RM0436 59.2).
+
+### Transmission: the main difference
+
+| | event-driven | TTCAN Level 1/2 |
+| - | ------------ | --------------- |
+| Tx sections | dedicated Tx buffers, Tx FIFO or Tx queue | dedicated Tx buffers only |
+| TXBAR (add request) | request transmission now | enable the buffer for its Tx_Trigger(s) |
+| start of transmission | as soon as possible, Tx scan selects the pending buffer with the highest priority (lowest CAN ID) | at the time mark of a matching Tx_Trigger (cycle code), within the Tx enable window |
+| competition | CAN arbitration with all other nodes | none in exclusive windows, arbitration in (merged) arbitrating windows |
+| after transmission | TXBRP reset | TXBRP reset (Single/Arbitration/Merged) or kept set (Continuous) |
+| failed transmission | automatic retransmission (unless CCCR.DAR) | at the next matching trigger (merged windows: within the window) |
+| payload update | write buffer, add request | buffer is read by the Tx handler at the trigger before the Tx_Trigger, update procedure of section 7 |
+| one buffer, several transmissions | – | several Tx_Triggers may reference the same buffer |
+
+Reception (filters, Rx FIFOs/buffers, Rx timestamps, Tx event FIFO) is
+the same in both modes; TTCAN only adds the monitoring by Rx_Triggers.
+
+### Registers
+
+[2.3, RM0436 59.6]
+
+```
+ offset
+ 0x000 .. 0x0FC  M_CAN register set        used in all modes
+                 (CCCR, bit timing, IR/IE, filters, Rx/Tx configuration and status)
+ 0x100 .. 0x140  TT register set           TTCAN Level 0/1/2 only (no function with OM = 00)
+                 0x100 TTTMC  trigger memory configuration (start, number of elements)
+                 0x104 TTRMC  reference message configuration (ID, payload select)
+                 0x108 TTOCF  TT operation configuration (level, time master, gap, ...)
+                 0x10C TTMLM  matrix limits (cycle count max, Tx enable window, ...)
+                 0x110 TURCF  TUR configuration (NTU)
+                 0x114 TTOCN  TT operation control (gap, time marks, stop watch, ...)
+                 0x118 TTGTP  global time preset / target cycle time phase
+                 0x11C TTTMK  register time mark
+                 0x120 TTIR, 0x124 TTIE, 0x128 TTILS   TT interrupts
+                 0x12C TTOST  TT operation status
+                 0x130 TURNA  actual TUR numerator
+                 0x134 TTLGT  local and global time
+                 0x138 TTCTC  cycle time and cycle count
+                 0x13C TTCPT  stop watch capture
+                 0x140 TTCSM  cycle sync mark
+ 0x300           FDCAN_TTTS                STM32MP15 specific: evt/swt input selection
+```
+
+On the STM32MP15 only FDCAN1 has the TT register set (and FDCAN_TTTS);
+FDCAN2 is a plain M_CAN. Some M_CAN bits get a TT meaning: CCCR.INIT/CCE
+(the trigger memory may only be written in INIT state), CCCR.MON (set
+by the controller at error level S3), CCCR.ASM (ASC windows).
+
+## 9. TTCAN and CAN FD
+
+**Yes, TTCAN can be used with CAN FD frames.** The Bosch manual states:
+"The CAN FD option can be used together with event-triggered and
+time-triggered CAN communication" [1], RM0436 (59.2) says the same for
+FDCAN1. The frame format is selected per Tx buffer (FDF, BRS in the Tx
+buffer element, CCCR.FDOE/BRSE) [3.5], so a schedule can mix CAN CC and
+CAN FD frames, e.g. 64 byte frames in exclusive windows.
+
+```
+ basic cycle with CAN CC and CAN FD frames (nominal 500 kbit/s, data 2 Mbit/s)
+
+ |Ref (CC, 4 bytes)|  A (CC, 8 bytes)  |   B (FD+BRS, 64 bytes)   | arbitr. | ...
+ |<--- ~ 95 bit --->|<--- ~ 130 bit --->|<-- ~ 30 + ~545/4 bit --->|
+                                          nominal   data phase in
+                                          phase     nominal bit times
+                                          = ~ 165 nominal bit times
+```
+
+Points to consider:
+
+- **ISO 11898-4 (2004) predates CAN FD.** Time-triggered CAN FD is an
+  extension of the M_TTCAN, not covered by the TTCAN standard itself.
+- **Time base unaffected:** synchronization uses the SoF sample point
+  (nominal bit timing), the NTU is derived from the CAN clock via TUR
+  (in Level 1 it is configured to the nominal bit time). Bit rate
+  switching in the data phase does not change the time base.
+- **Window planning:** the window length (in NTU) has to cover the
+  worst case length of the FD frame: arbitration phase at the nominal
+  bit rate plus the data phase at the data bit rate, including stuff
+  bits. With BRS the payload per window increases considerably: at
+  500 kbit/s / 2 Mbit/s a 64 byte FD frame needs about 165 nominal bit
+  times for 8 times the payload of a CAN CC frame with 8 bytes (about
+  130 bit times). The NTU-based time marks have to be planned with
+  these frame lengths.
+- **Reference message:** limited to 8 data bytes [4.1]. Whether it can
+  be sent as FD frame (FDF of Tx buffer 0 with TTRMC.RMPS) is not
+  specified in the manual; treat it as CAN CC frame unless verified on
+  the hardware.
+- **All nodes** of the network must be CAN FD capable (as for any CAN
+  FD network).
+- **Message RAM size:** 64 byte data fields need 18 words per Rx/Tx
+  element instead of 4. With 32 Tx buffers that is 576 instead of 128
+  words, which matters on the STM32MP15 with 10 Kbyte message RAM for
+  both controllers.
+- **Rx timestamps:** the internal timestamp counter counts nominal bit
+  times and is therefore not exact for CAN FD frames with BRS; RM0436
+  (FDCAN_TSCC) requires the external timestamp counter (TIM3) for CAN
+  FD. The TT time values (cycle, local, global time, Sync_Mark) are not
+  affected.
+
+## 10. Synchronization, master states and error levels
 
 ### Synchronization state (TTOST.SYS)
 
@@ -423,7 +568,7 @@ The **application watchdog** (TTOCF.AWL, up to 256 NTU) must be served
 by reading TTOST: if the application stops, the node stops its bus
 activity (fail silent).
 
-## 9. Gaps: event-synchronized time-triggered operation
+## 11. Gaps: event-synchronized time-triggered operation
 
 [4.3] With TTOCF.GEN = 1 the schedule can be suspended between basic
 cycles by a **gap**. The next basic cycle starts with the next
@@ -456,7 +601,7 @@ Finishing a gap (any potential time master):
 Use: synchronize the communication schedule to an external process,
 e.g. the rotation of an engine or a machine cycle.
 
-## 10. Global time, clock calibration and external synchronization
+## 12. Global time, clock calibration and external synchronization
 
 [4.5, 4.11] Level 0/2 only.
 
@@ -484,7 +629,7 @@ master. The deviation is limited by the synchronization deviation limit
   next basic cycle)
 - clock phase: write the offset to TTGTP, activate with TTOCN.SGT (the
   next reference message has Disc_Bit = 1)
-- the stop watch can measure the external clock (see section 11)
+- the stop watch can measure the external clock (see section 13)
 
 **Synchronization to an external schedule** [4.11]: the time master
 can lock the phase of its basic cycle to the rising edge at
@@ -492,7 +637,7 @@ can lock the phase of its basic cycle to the rising edge at
 shown by TTOST.SPL), e.g. to couple two TTCAN networks or a TTCAN and a
 FlexRay network.
 
-## 11. Events, interrupts and hardware signals
+## 13. Events, interrupts and hardware signals
 
 ### TT interrupts (TTIR)
 
@@ -569,7 +714,7 @@ Consequences:
   With external clock synchronization (TTOCF.EECS, TURCF.NCL +
   TTOCN.ECS, TTGTP + TTOCN.SGT) the time master can lock the TTCAN
   global time to the PTP time, and with EVT2 the schedule phase can be
-  locked to the PTP second (TTOCN.ESCN, section 10).
+  locked to the PTP second (TTOCN.ESCN, section 12).
 - On the Linux side the ETH1 auxiliary snapshot 3 is available via the
   PTP hardware clock of the stmmac driver as external timestamp
   (`PTP_EXTTS`, index 3): `n_ext_ts` comes from ETH_MACHWF2R.AUXSNAPNUM
@@ -593,7 +738,7 @@ non-CAN data with higher bit rates on the same wires. This needs the
 listed for the STM32MP15 (RM0436 Table 444), ASC is not usable there. (Note: the ASC encoding differs
 between section 4.10 and the trigger element description 2.4.7.)
 
-## 12. Use cases
+## 14. Use cases
 
 | Use case | What TTCAN provides | Level | Main features |
 | -------- | ------------------- | ----- | ------------- |
@@ -613,7 +758,7 @@ between section 4.10 and the trigger element description 2.4.7.)
 | **Time measurement** | capture the cycle/local/global time at external events | 1, 0, 2 | stop watch (`m_ttcan_swt`) |
 | **Non-CAN data on the CAN wires** | ASC windows for other protocols | 1, 2 | ASC |
 
-## 13. What can be tested with our setup
+## 15. What can be tested with our setup
 
 Setup phases see the [README](README.md#test-setup).
 
