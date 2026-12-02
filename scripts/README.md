@@ -30,7 +30,7 @@ and records the bus traffic (see below).
 | `tt-01-ref.sh` | Level 1 time master, reference message `100` every 1000 NTU |
 | `tt-02-tx-window.sh [single]` | additionally `200` from Tx buffer 1 at 200 (exclusive window, continuous or single) |
 | `tt-03-two-tx.sh` | `200` at 200 and `201` at 400 (two consecutive exclusive windows) |
-| `tt-04-arbitration.sh` | `200` in an arbitrating window at 200, optional event traffic from FDCAN2 during the recording: `CANGEN="-g 5 -I 150 -L 8 -D i" ./tt-04-arbitration.sh` |
+| `tt-04-arbitration.sh` | `200` in an arbitrating window at 200, add request every `ADDGAP` s (default 0.01), optional event traffic from FDCAN2 during the recording: `CANGEN="-g 5 -I 150 -L 8 -D i" ./tt-04-arbitration.sh` |
 
 Environment variables:
 

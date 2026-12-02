@@ -2,7 +2,7 @@
 # Level 1 time master with an arbitrating time window.
 #
 # 200#1122334455667788 from Tx buffer 1 with Tx_Trigger_Arbitration at
-# cycle time 200. In an arbitrating window the frame competes with frames
+# cycle time 200, add request every ADDGAP seconds (see below). In an arbitrating window the frame competes with frames
 # of other nodes (CAN arbitration). A lost arbitration or a disturbance is
 # repeated at the next matching Tx_Trigger, the MSC is not updated.
 #
@@ -43,11 +43,21 @@ sleep 1
 show
 cat $D/txbuf/01
 
+# Tx_Trigger_Arbitration sends Tx buffer 1 once per add request (TXBRP is
+# reset after the transmission). Set the add request every ADDGAP seconds
+# during the recording (default 0.01 = 10 ms, 0: off).
+ADDGAP=${ADDGAP:-0.01}
+PIDS=
+if [ "$ADDGAP" != 0 ]; then
+	( while :; do echo add > $D/txbuf/01; sleep "$ADDGAP"; done ) &
+	PIDS="$PIDS $!"
+fi
+
 # optional event traffic from FDCAN2 during the recording:
 # CANGEN="-g 5 -I 150 -L 8 -D i" ./tt-04-arbitration.sh
 if [ -n "$CANGEN" ] && [ -n "$C" ]; then
 	cangen "$C" $CANGEN &
-	CGPID=$!
-	trap 'kill $CGPID 2>/dev/null' EXIT
+	PIDS="$PIDS $!"
 fi
+trap 'kill $PIDS 2>/dev/null' EXIT
 record tt-04-arbitration

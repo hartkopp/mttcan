@@ -267,6 +267,29 @@ all TT communication until the next start. The script now uses a
 Watch_Trigger at 1400, TXEW = 15 (Tx enable window 16 NTU, maximum) and
 less event traffic (`-g 5`) in the examples.
 
+### Level 1 time master, arbitrating window with event traffic (second attempt)
+
+Watch_Trigger at 1400, TXEW = 15, `cangen -g 5 -L 8` with ID 0x150 and
+0x300 (bus load ~5 %):
+
+| Check | ID 0x150 | ID 0x300 |
+| ----- | -------- | -------- |
+| TTOST | `el=S0 in_schedule` | `el=S0 in_schedule` |
+| reference message period 2000-2003 us | 96.0 % | 95.8 % |
+| delayed reference message (> 2003 us) | 144 (4.0 %), max. 2244 us | 151 (4.2 %), max. 2251 us |
+| frame `200` | once per test run | once per test run |
+
+* A frame of the event traffic at the time mark of the Tx_Ref_Trigger
+  delays the reference message by up to one frame (~125 bit). The
+  probability matches the bus load of the event traffic.
+* **Tx_Trigger_Arbitration sends once per add request** (TXBRP is reset
+  after the transmission, like Tx_Trigger_Single): arbitrating windows
+  are meant for spontaneous messages. The script now sets the add
+  request periodically (`ADDGAP`, default 10 ms) during the recording.
+* A real arbitration between two frames in the same window needs a second
+  TT node (second DK1): the event traffic of `cangen` is not
+  synchronized to the schedule.
+
 Repeated with `scripts/tt-01-ref.sh` (PEAK adapter on the DK1, 5000
 frames): period 2000 us: 4401, 2001 us: 598 (mean 2000.12 us), TTOST
 `el=S0 ms=current_master sys=in_schedule`, no TT errors. The later
