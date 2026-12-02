@@ -234,7 +234,11 @@ tm=0x0 cc=0 asc=0 tmin=0 tmex=0 type=tx_ref ftype=0 mnr=0 msc=0 raw=0x00000000,0
 | `type` | `tx_ref`, `tx_ref_gap`, `tx_single`, `tx_continuous`, `tx_arbitration`, `tx_merged`, `watch`, `watch_gap`, `rx`, `time_base`, `end_of_list` (or 0..10) |
 | `ftype` | `rx`: 0 = 11 bit filter, 1 = 29 bit filter |
 | `mnr` | message number: Tx buffer (Tx triggers) or filter element (`rx`) |
-| `msc` | message status count (set by the hardware, read back from the configuration only) |
+| `msc` | message status count (maintained by the hardware, see below) |
+
+While the interface is running in a time-triggered mode, a second line
+`ram: ...` shows the element in the message RAM, including the current
+MSC maintained by the hardware.
 
 ### `txbuf/NN`
 
