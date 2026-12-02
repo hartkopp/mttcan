@@ -44,7 +44,7 @@ MSCLOG=/tmp/msc.log
 done ) > $MSCLOG &
 PIDS=$!
 
-[ -n "$C" ] && cangen "$C" -g 1.5 -I 300 -L 8 -D i -n "$SENDFRAMES" &
+[ -n "$C" ] && cangen "$C" -g 1.5 -I 300 -L 8 -D i -p 100 -n "$SENDFRAMES" &
 PIDS="$PIDS $!"
 trap 'kill $PIDS 2>/dev/null' EXIT
 
