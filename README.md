@@ -764,14 +764,16 @@ Notes:
 
 ## Kernel base and patches
 
-* Base: Linux **7.4-rc5** (commit `19cc08c1a`).
+* Base: Linux **7.4-rc6** plus the fixes up to commit `17e6e84b2d` (tested
+  on the DK1 with 7.4-rc5, commit `19cc08c1a`; the series applies
+  unchanged to both).
 * Development branch: `dk1-mttcan` in
   [hartkopp/linux](https://github.com/hartkopp/linux/tree/dk1-mttcan).
   It sits on top of `dk1-can`, which holds the two STM32MP157A-DK1 device
   tree patches.
 * `patches/` contains the mttcan series (including the `can-rx-offload`
   fix 0019 and the `CAN_BCM` flag `TX_TIMER_FORWARD` 0025). The driver patches can be
-  applied with `git am` to a plain 7.4-rc5 tree. The device tree patch for
+  applied with `git am` to a plain 7.4-rc5/rc6 tree. The device tree patch for
   the DK1 (`ARM: dts: stm32: stm32mp157a-dk1: use mttcan driver for
   FDCAN1`) needs the DK1 device tree patches from the
   M_CAN-on-STM32MP157A-DK1 repository first.
